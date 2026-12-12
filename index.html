@@ -1,0 +1,742 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#ffd9b3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#5a1f24" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Poke Trak">
+<title>Poke Trak</title>
+<style>
+  :root {
+    --bg:#fbf4f1; --surface:#ffffff; --ink:#2a1616; --muted:#7a6262; --line:#f0e1dc;
+    --primary:#ffb37a; --primary-ink:#4a1c0c; --primary-soft:#fff0e6; --accent:#d2452f; --hd-ink:#4a1c0c; --hd-chip:rgba(74,28,12,.10);
+    --good:#0f9f6e; --good-soft:#def7ec; --bad:#e5484d; --bad-soft:#ffe8ea; --warn:#a96a00; --warn-soft:#fff1d1;
+    --g1:#ffe3a3; --g2:#ffb39a; --b1:#ffc15e; --b2:#ef5b5b; --shadow:0 1px 2px rgba(100,40,20,.05), 0 8px 22px rgba(100,40,20,.06);
+    --c0:#ef5b5b; --c1:#e0a21e; --c2:#0f9f6e; --c3:#5b93ea; --c4:#8b5cf6; --c5:#b94fa8;
+    --danger:#c62828; --danger-ink:#ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg:#140b0c; --surface:#1f1314; --ink:#fbeeea; --muted:#bfa3a0; --line:#3a2426;
+      --primary:#ffb37a; --primary-ink:#3a1407; --primary-soft:#3a1f1a; --accent:#ffa07a; --hd-ink:#ffffff; --hd-chip:rgba(255,255,255,.18);
+      --good:#3dd6a1; --good-soft:#12362c; --bad:#ff7d82; --bad-soft:#3c1d26; --warn:#f6c453; --warn-soft:#3b3115;
+      --g1:#5a1f24; --g2:#8a3a22; --b1:#ffc15e; --b2:#ff7d6b; --shadow:0 1px 2px rgba(0,0,0,.3), 0 8px 22px rgba(0,0,0,.25);
+      --c0:#ff7d6b; --c1:#f6c453; --c2:#3dd6a1; --c3:#6aa4ff; --c4:#a78bfa; --c5:#d98ccb;
+      --danger:#ff7d82; --danger-ink:#3a0f12;
+    }
+  }
+  * { box-sizing:border-box; }
+  html { -webkit-text-size-adjust:100%; }
+  body { margin:0; font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--ink); }
+  a { color:var(--accent); }
+
+  /* ---- shell: top bar + three tabs (bottom bar on phones, under the header on wider screens) */
+  #bar { position:sticky; top:0; z-index:20; height:56px; display:flex; align-items:center; gap:10px; padding:0 14px;
+         background:linear-gradient(135deg,var(--g1),var(--g2)); color:var(--hd-ink); box-shadow:0 2px 10px rgba(140,50,20,.18); }
+  #bar .logo { color:var(--hd-ink); text-decoration:none; font-weight:800; font-size:20px; letter-spacing:-.02em; margin-right:auto; }
+  #bar .logo span { opacity:.8; font-weight:600; }
+  #bar .me { text-decoration:none; }
+  #main { max-width:820px; margin:0 auto; padding:18px 16px 60px; }
+  #tabs { position:fixed; left:0; right:0; bottom:0; z-index:25; display:grid; grid-template-columns:repeat(3,1fr);
+          background:var(--surface); border-top:1px solid var(--line); padding:6px 8px calc(6px + env(safe-area-inset-bottom)); box-shadow:0 -4px 16px rgba(80,20,10,.08); }
+  #tabs a { display:flex; flex-direction:column; align-items:center; gap:2px; padding:6px 4px; border-radius:12px; color:var(--muted); text-decoration:none; font-size:12.5px; font-weight:600; }
+  #tabs a svg.ico { width:22px; height:22px; }
+  #tabs a.active { color:var(--accent); background:var(--primary-soft); }
+  body.authed #main { padding-bottom:110px; }
+  body:not(.authed) #tabs, body:not(.authed) #bar .me { display:none !important; }
+  @media (min-width:700px) {
+    #tabs { position:sticky; top:56px; bottom:auto; z-index:19; display:flex; justify-content:center; gap:6px; padding:8px 12px; border-top:0; border-bottom:1px solid var(--line); box-shadow:none; }
+    #tabs a { flex-direction:row; gap:8px; padding:9px 18px; font-size:15px; }
+    #tabs a svg.ico { width:18px; height:18px; }
+    body.authed #main { padding-bottom:60px; }
+  }
+  button.logout { width:100%; height:46px; margin:8px 0 0; padding:0 14px; background:var(--danger); color:var(--danger-ink); }
+
+  /* ---- type & surfaces */
+  h2 { font-size:12.5px; font-weight:700; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); margin:28px 0 10px; }
+  h2.page { font-size:26px; text-transform:none; letter-spacing:-.02em; color:var(--ink); margin:0; }
+  .pagehead { display:flex; align-items:center; justify-content:space-between; gap:10px; margin:6px 0 12px; flex-wrap:wrap; }
+  .pagehead .btns button { width:auto; margin:0; }
+  .card { background:var(--surface); border:1px solid var(--line); border-radius:16px; padding:13px 15px; margin-bottom:10px; box-shadow:var(--shadow); }
+  .row { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+  .muted { color:var(--muted); font-size:14px; }
+  .num { font-variant-numeric:tabular-nums; white-space:nowrap; }
+  #progress { position:fixed; left:0; right:0; top:0; height:3px; z-index:80; overflow:hidden; opacity:0; pointer-events:none; transition:opacity .15s; }
+  #progress.on { opacity:1; }
+  #progress::before { content:""; position:absolute; inset:0; width:40%; background:linear-gradient(90deg, transparent, var(--accent), transparent); animation:slide 1s ease-in-out infinite; }
+  @keyframes slide { from { transform:translateX(-100%); } to { transform:translateX(250%); } }
+  .loading { display:grid; place-items:center; padding:28vh 0; }
+  .spinner { width:38px; height:38px; border-radius:50%; border:3.5px solid var(--line); border-top-color:var(--accent); animation:spin .8s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spinner { animation-duration:2.4s; } }
+  .hero { padding:18px; border-radius:20px; color:var(--hd-ink); background:linear-gradient(135deg,var(--g1),var(--g2)); box-shadow:var(--shadow); margin-bottom:12px; }
+  .hero h1 { margin:0 0 4px; font-size:24px; letter-spacing:-.02em; } .hero p { margin:0; opacity:.9; }
+  .hero .big { font-size:34px; font-weight:800; letter-spacing:-.02em; margin:2px 0 4px; }
+  .hero .lbl { font-size:12.5px; font-weight:700; text-transform:uppercase; letter-spacing:.08em; opacity:.8; }
+  .hero .sub { display:flex; flex-wrap:wrap; gap:6px 16px; font-size:14.5px; }
+  .av { width:34px; height:34px; border-radius:50%; flex:none; display:inline-grid; place-items:center; color:#fff; font-weight:700; font-size:14px; background:hsl(var(--h) 52% 46%); }
+  .av::before { content:attr(data-i); }
+  .av.pic { background-size:cover; background-position:center; background-repeat:no-repeat; } .av.pic::before { content:none; }
+  .av.sm { width:28px; height:28px; font-size:12px; }
+
+  .tag { font-size:11.5px; font-weight:700; padding:3px 9px; border-radius:999px; white-space:nowrap; flex:none; color:var(--muted); background:var(--bg); border:1px solid var(--line); }
+  .tag.holding { color:var(--accent); background:var(--primary-soft); border-color:transparent; }
+  .tag.sold { color:var(--good); background:var(--good-soft); border-color:transparent; }
+  .tag.opened, .tag.gone { color:var(--warn); background:var(--warn-soft); border-color:transparent; }
+  .amt { font-weight:700; padding:3px 10px; border-radius:999px; font-size:14px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .amt.pos { color:var(--good); background:var(--good-soft); } .amt.neg { color:var(--bad); background:var(--bad-soft); } .amt.zero { color:var(--muted); background:var(--bg); font-weight:500; }
+
+  /* ---- stat tiles */
+  .tiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 170px), 1fr)); gap:10px; margin-bottom:10px; }
+  .tile { background:var(--surface); border:1px solid var(--line); border-radius:16px; padding:12px 14px; box-shadow:var(--shadow); min-width:0; }
+  .tile .lbl { font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); }
+  .tile .v { font-size:22px; font-weight:800; letter-spacing:-.01em; margin:2px 0; font-variant-numeric:tabular-nums; }
+  .tile .s { font-size:13.5px; color:var(--muted); }
+  .split { display:flex; height:12px; border-radius:999px; overflow:hidden; background:var(--bg); margin:8px 0 6px; }
+  .split i { display:block; height:100%; }
+  .legend { display:flex; flex-wrap:wrap; gap:4px 14px; font-size:13.5px; color:var(--muted); }
+  .legend b { color:var(--ink); font-weight:600; }
+  .dot { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:6px; vertical-align:middle; }
+
+  /* ---- entry lists */
+  .ent { display:flex; gap:12px; align-items:flex-start; }
+  .ent .kb { width:36px; height:36px; border-radius:10px; flex:none; display:grid; place-items:center; background:var(--primary-soft); color:var(--accent); }
+  .ent .kb svg { width:19px; height:19px; }
+  .ent .body { flex:1; min-width:0; }
+  .ent .title { font-weight:650; overflow-wrap:anywhere; }
+  .ent .meta { color:var(--muted); font-size:13.5px; overflow-wrap:anywhere; }
+  .ent .figs { display:flex; flex-wrap:wrap; gap:4px 14px; font-size:14px; margin-top:4px; }
+  .ent .figs span b { font-weight:650; }
+  .ent .side { display:flex; flex-direction:column; align-items:flex-end; gap:6px; flex:none; }
+  .ent .btns { display:flex; gap:4px; }
+  button.icon { width:34px; height:34px; padding:0; display:inline-grid; place-items:center; border-radius:10px; flex:none; margin:0;
+                background:transparent; color:var(--muted); border:1px solid var(--line); }
+  button.icon:hover { color:var(--accent); border-color:var(--accent); filter:none; }
+  button.icon.del:hover { color:var(--bad); border-color:var(--bad); }
+  svg.ico { width:17px; height:17px; display:block; }
+  .ent .valbox { flex:none; width:118px; font-size:12px; color:var(--muted); font-weight:600; }
+  .ent .valbox input { margin:3px 0 0; height:42px; padding:0 10px; text-align:right; font-weight:700; font-variant-numeric:tabular-nums; }
+  @media (max-width:420px) { .ent .valbox { width:100px; } }
+  .ent .note { margin-top:6px; padding:6px 10px; border-radius:10px; background:var(--bg); font-size:14px; overflow-wrap:anywhere; }
+  .ent .note::before { content:"Notes · "; color:var(--muted); font-weight:700; font-size:12px; text-transform:uppercase; letter-spacing:.06em; }
+  .totals { display:flex; flex-wrap:wrap; gap:6px 18px; font-size:14px; color:var(--muted); margin:2px 2px 10px; }
+  .totals b { color:var(--ink); font-variant-numeric:tabular-nums; }
+  .err { color:var(--bad); margin:8px 0; font-size:14px; }
+  .empty { text-align:center; padding:28px 12px; color:var(--muted); }
+
+  /* ---- forms */
+  input, select, textarea, button { font:inherit; padding:11px 13px; border-radius:12px; border:1px solid var(--line); background:var(--surface); color:var(--ink); width:100%; margin:4px 0; }
+  textarea { resize:vertical; min-height:70px; }
+  input:focus, select:focus, textarea:focus { outline:2px solid var(--accent); outline-offset:1px; border-color:transparent; }
+  button { background:var(--primary); color:var(--primary-ink); border:0; cursor:pointer; font-weight:700; }
+  button:hover { filter:brightness(1.05); }
+  button:disabled { opacity:.5; cursor:default; }
+  button.ghost { background:transparent; color:var(--muted); border:1px solid var(--line); width:auto; padding:7px 12px; font-weight:600; margin:0; font-size:14px; }
+  button.ghost:hover { color:var(--accent); border-color:var(--accent); filter:none; }
+  label.f { display:block; font-size:12.5px; color:var(--muted); font-weight:600; margin-top:6px; min-width:0; }
+  label.f input, label.f select, label.f textarea { margin-top:3px; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:0 10px; }
+  .grid3 { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:0 10px; }
+  @media (max-width:420px) { .grid3 { grid-template-columns:1fr 1fr; } }
+  .seg { display:flex; gap:6px; margin:6px 0; background:var(--bg); padding:4px; border-radius:14px; }
+  .segbtn { background:transparent; color:var(--muted); border:0; flex:1; width:auto; font-weight:600; margin:0; padding:9px 6px; white-space:nowrap; font-size:15px; }
+  .segbtn.on { background:var(--surface); color:var(--accent); box-shadow:var(--shadow); }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 2px; }
+  .chip { position:relative; display:inline-block; }
+  .chip input { position:absolute; inset:0; width:100%; height:100%; margin:0; padding:0; opacity:0; cursor:pointer; }
+  .chip span { display:inline-flex; align-items:center; gap:6px; padding:7px 12px 7px 10px; border-radius:999px; border:1px solid var(--line); background:var(--surface); color:var(--muted); font-size:14px; font-weight:600; }
+  .chip svg.ico { width:16px; height:16px; }
+  .chip input:checked + span { background:var(--primary-soft); color:var(--accent); border-color:var(--accent); }
+  .chip input:focus-visible + span { outline:2px solid var(--accent); outline-offset:2px; }
+  .formbtns { display:flex; gap:8px; margin-top:12px; }
+  .formbtns button { flex:1; height:46px; margin:0; }
+  .formbtns button:first-child { flex:2; }
+  .formbtns button.ghost { font-size:16px; }
+  .hint { font-size:13px; color:var(--muted); margin:2px 0 0; }
+  .filters { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr); gap:8px; margin-bottom:8px; }
+  .filters input, .filters select { margin:0; height:42px; padding:0 11px; }
+  @media (max-width:520px) { .filters { grid-template-columns:1fr 1fr; } .filters .q { grid-column:1/-1; } }
+
+  /* ---- modal sheet */
+  body.modal-open { overflow:hidden; }
+  .scrim2 { position:fixed; inset:0; z-index:60; background:rgba(32,6,6,.5); display:grid; place-items:end center; padding:12px; }
+  @media (min-width:560px) { .scrim2 { place-items:center; } }
+  .modal { position:relative; width:100%; max-width:520px; background:var(--surface); color:var(--ink); border-radius:20px; padding:18px; box-shadow:0 20px 50px rgba(0,0,0,.35); max-height:90vh; overflow:auto; }
+  .modal h3 { margin:0 40px 6px 0; font-size:20px; }
+  .modal .mclose { position:absolute; top:10px; right:10px; width:36px; height:36px; padding:0; margin:0; display:grid; place-items:center; border-radius:50%; background:var(--bg); color:var(--muted); }
+
+  #toasts { position:fixed; z-index:70; top:64px; left:50%; transform:translateX(-50%); width:min(440px,calc(100vw - 24px)); display:flex; flex-direction:column; gap:8px; pointer-events:none; }
+  .toast { pointer-events:auto; display:flex; align-items:flex-start; gap:10px; padding:12px 12px 12px 14px; border-radius:14px; background:var(--surface); border:1px solid var(--line);
+           box-shadow:0 10px 30px rgba(70,20,15,.28); font-size:15px; animation:tin .18s ease-out; }
+  .toast.err { border-left:5px solid var(--bad); } .toast.err .ti { color:var(--bad); }
+  .toast.ok { border-left:5px solid var(--good); } .toast.ok .ti { color:var(--good); }
+  .toast .tm { flex:1; word-break:break-word; }
+  .toast .tx { width:auto; margin:0; padding:0 6px; background:transparent; color:var(--muted); font-size:20px; line-height:1; }
+  @keyframes tin { from { opacity:0; transform:translateY(-8px); } to { opacity:1; transform:none; } }
+</style>
+</head>
+<body>
+<div id="progress" aria-hidden="true"></div>
+<header id="bar">
+  <a class="logo" href="#/">Poke<span>Trak</span></a>
+  <span id="barright"></span>
+</header>
+<div id="toasts" aria-live="polite"></div>
+<nav id="tabs" aria-label="Sections"></nav>
+<main id="main"><div id="app"><div class="loading" role="status" aria-label="Loading"><span class="spinner"></span></div></div></main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script>
+const app = document.getElementById("app");
+const $ = (id) => document.getElementById(id);
+const configured = window.SUPABASE_URL && !window.SUPABASE_URL.includes("YOUR-PROJECT");
+const sb = configured && window.supabase ? supabase.createClient(window.SUPABASE_URL, window.SUPABASE_ANON_KEY) : null;
+const SESSION_KEY = "poke_session";   // separate from SplitDumb's, so logging out of one doesn't log out the other
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+const n = (v) => { const x = Number(v); return Number.isFinite(x) ? x : 0; };
+const FMT = new Intl.NumberFormat("en-SG", { style: "currency", currency: "SGD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const money = (v) => FMT.format(n(v));
+const signed = (v) => (n(v) > 0.004 ? "+" : n(v) < -0.004 ? "−" : "") + FMT.format(Math.abs(n(v)));
+const plCls = (v) => (n(v) > 0.004 ? "pos" : n(v) < -0.004 ? "neg" : "zero");
+const pct = (a, b) => (b > 0 ? ((a / b) * 100).toFixed(1) + "%" : "–");
+const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
+const fmtDate = (s) => { if (!s) return ""; const d = new Date(s + "T00:00:00"); return d.toLocaleDateString("en-SG", { day: "numeric", month: "short", year: "numeric" }); };
+const hue = (s) => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
+const PIC_OK = /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/;
+const av = (name, cls = "", pic = "") => {
+  const ok = pic && PIC_OK.test(pic);
+  return `<span class="av ${cls}${ok ? " pic" : ""}" style="--h:${hue(name)}${ok ? `;background-image:url('${pic}')` : ""}" data-i="${esc((String(name).trim()[0] || "?").toUpperCase())}"></span>`;
+};
+// Icons: 24x24 outline paths (Lucide, ISC licence), inline so there is nothing extra to load.
+const ICONS = {
+  x: `<path d="M18 6 6 18"/><path d="m6 6 12 12"/>`,
+  edit: `<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/>`,
+  trash: `<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>`,
+  rip: `<path d="M12 3v3"/><path d="M18.4 5.6l-2.1 2.1"/><path d="M21 12h-3"/><path d="M5.6 5.6l2.1 2.1"/><path d="M3 12h3"/><rect x="8" y="10" width="8" height="11" rx="1.5"/>`,
+  buy: `<circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/>`,
+  sell: `<path d="M12 2v20"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>`,
+  trade: `<path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/>`,
+  grade: `<path d="m15.477 12.89 1.515 8.526a.5.5 0 0 1-.81.47l-3.58-2.687a1 1 0 0 0-1.197 0l-3.586 2.686a.5.5 0 0 1-.81-.469l1.514-8.526"/><circle cx="12" cy="8" r="6"/>`,
+  other: `<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>`,
+  box: `<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/>`,
+  chart: `<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="m19 9-5 5-4-4-3 3"/>`,
+  list: `<path d="M3 12h.01"/><path d="M3 18h.01"/><path d="M3 6h.01"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M8 6h13"/>`,
+  user: `<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>`,
+  download: `<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>`,
+};
+const ico = (k) => `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[k] || ""}</svg>`;
+
+// Kind suggestions come from your spreadsheet; you can also type any other kind.
+const LOG_KINDS = ["Booster", "Booster Bundle", "ETB", "Pack", "Jap 10 pack", "Tin", "Knock Out Collection", "Ditto Box", "Luck Pack",
+  "NPL", "PodBreak", "Slot", "Auction", "Singles", "Sell", "Trade", "Grading", "Other"];
+const NOT_RIP = new Set(["singles", "sell", "trade", "grading", "other"]);       // everything else counts as packs / breaks
+const isRip = (k) => !NOT_RIP.has(String(k || "").toLowerCase());
+const kindIcon = (k) => { const x = String(k || "").toLowerCase(); return x === "singles" ? "buy" : x === "sell" ? "sell" : x === "trade" ? "trade" : x === "grading" ? "grade" : x === "other" ? "other" : "rip"; };
+const LOG_STATUS = [["holding", "Holding"], ["sold", "Sold"], ["gone", "Gone"]];
+const SEALED_KINDS = ["ETB", "SPC", "Booster box", "Booster Bundle", "Costco bundle", "Collection box", "Tin", "Pack", "Case", "Other"];
+const SEALED_STATUS = [["holding", "Holding"], ["opened", "Opened"], ["sold", "Sold"]];
+
+const friendly = (msg) => /could not find the function|schema cache|permission denied for/i.test(msg || "")
+  ? `The database hasn't been set up yet. Run schema.sql in Supabase, then refresh. (${msg})` : (msg || "Something went wrong");
+
+// ------------------------------------------------------------------ session + server calls
+let session = null;
+try { session = JSON.parse(localStorage.getItem(SESSION_KEY) || "null"); } catch {}
+function setSession(s) {
+  session = s;
+  try { s ? localStorage.setItem(SESSION_KEY, JSON.stringify(s)) : localStorage.removeItem(SESSION_KEY); } catch {}
+}
+let pending = 0, busyTimer = null;
+function busy(d) {
+  pending = Math.max(0, pending + d);
+  const bar = $("progress");
+  if (pending > 0) { if (!busyTimer && !bar.classList.contains("on")) busyTimer = setTimeout(() => { busyTimer = null; if (pending > 0) bar.classList.add("on"); }, 250); }
+  else { clearTimeout(busyTimer); busyTimer = null; bar.classList.remove("on"); }
+}
+async function call(fn, args = {}) {
+  busy(1);
+  let res;
+  try { res = await sb.rpc(fn, { p_token: session && session.token, ...args }); } finally { busy(-1); }
+  const { data, error } = res;
+  if (error) {
+    const e = new Error(error.message);
+    if (/Session expired/i.test(error.message)) { setSession(null); e.expired = true; }
+    throw e;
+  }
+  return data;
+}
+async function callPublic(fn, args) {
+  busy(1);
+  let res;
+  try { res = await sb.rpc(fn, args); } finally { busy(-1); }
+  if (res.error) throw new Error(res.error.message);
+  return res.data;
+}
+function toast(msg, kind = "err") {
+  const t = document.createElement("div");
+  t.className = "toast " + kind; t.setAttribute("role", kind === "err" ? "alert" : "status");
+  t.innerHTML = `<span class="ti">${kind === "err" ? "⚠" : "✓"}</span><span class="tm"></span><button type="button" class="tx" aria-label="Dismiss">×</button>`;
+  t.querySelector(".tm").textContent = msg;
+  const close = () => t.remove();
+  t.querySelector(".tx").onclick = close;
+  $("toasts").appendChild(t);
+  setTimeout(close, kind === "err" ? 9000 : 3500);
+}
+const showErr = (e) => { toast(friendly(e.message)); if (e.expired) route(); };
+
+// ------------------------------------------------------------------ data (loaded once, kept in memory)
+let DATA = null;
+async function loadData(force) {
+  if (!DATA || force) DATA = await call("poke_load");
+  DATA.log = DATA.log || []; DATA.sealed = DATA.sealed || [];
+  return DATA;
+}
+
+// ------------------------------------------------------------------ shell
+function renderShell() {
+  document.body.classList.toggle("authed", !!session);
+  $("barright").innerHTML = session ? `<a class="me" href="#/account" title="Account">${av(session.display_name || session.username, "sm", session.avatar)}</a>` : "";
+  if (!session) { $("tabs").innerHTML = ""; return; }
+  const h = location.hash || "#/";
+  const tab = (href, icon, label) => `<a class="${h === href ? "active" : ""}" href="${href}" ${h === href ? 'aria-current="page"' : ""}>${ico(icon)}<span>${label}</span></a>`;
+  $("tabs").innerHTML = tab("#/", "chart", "Holdings") + tab("#/log", "rip", "Rips &amp; singles") + tab("#/sealed", "box", "Sealed");
+}
+async function logout() {
+  try { await call("logout"); } catch {}
+  setSession(null); DATA = null; authMode = "login";
+  if (location.hash === "#/" || location.hash === "") route(); else location.hash = "#/";
+}
+
+// ------------------------------------------------------------------ login / sign up (same as SplitDumb)
+let authMode = "login";
+function renderAuth(notice) {
+  const signup = authMode === "signup";
+  app.innerHTML = `
+    <div class="hero"><h1>Poke Trak</h1><p>Track your rips, singles and sealed products. Log in with your SplitDumb account, or create one.</p></div>
+    <div class="card">
+    <div class="seg">
+      <button type="button" class="segbtn ${signup ? "" : "on"}" data-m="login">Log in</button>
+      <button type="button" class="segbtn ${signup ? "on" : ""}" data-m="signup">Create account</button>
+    </div>
+    <input id="u" placeholder="Username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false">
+    <input id="p" type="password" placeholder="Password" autocomplete="${signup ? "new-password" : "current-password"}">
+    ${signup ? `<input id="p2" type="password" placeholder="Confirm password" autocomplete="new-password">` : ""}
+    <button id="go">${signup ? "Create account" : "Log in"}</button>
+    <div id="err" class="err">${notice ? esc(notice) : ""}</div>
+    ${signup ? `<div class="muted">Username: 2-20 letters, numbers, . _ - &nbsp;·&nbsp; Password: at least 6 characters.</div>` : ""}
+  </div>`;
+  document.querySelectorAll("[data-m]").forEach((b) => (b.onclick = () => { authMode = b.dataset.m; renderAuth(); }));
+  const go = async () => {
+    const username = $("u").value.trim(), password = $("p").value;
+    if (!username || !password) { toast("Enter a username and password."); return; }
+    if (signup && password !== $("p2").value) { toast("Passwords don't match."); return; }
+    $("go").disabled = true;
+    try {
+      const d = await callPublic(signup ? "register_user" : "login_user", { p_username: username, p_password: password });
+      if (d.error) throw new Error(d.error);
+      setSession({ token: d.token, id: d.id, username: d.username, display_name: d.display_name, avatar: d.avatar || "" });
+      route();
+    } catch (e) { toast(friendly(e.message)); $("go").disabled = false; }
+  };
+  $("go").onclick = go;
+  ["u", "p", "p2"].forEach((id) => { const el = $(id); if (el) el.onkeydown = (e) => { if (e.key === "Enter") go(); }; });
+}
+
+// ------------------------------------------------------------------ maths
+// Values are typed in by you (from whatever price app you use). Blank = not priced yet:
+// unpriced holdings are left out of value and profit totals, and flagged so you can fill them in.
+const hasVal = (v) => v !== null && v !== undefined && v !== "";
+function holdingsOf(d) {
+  return [
+    ...d.sealed.filter((e) => e.status === "holding").map((e) => ({ t: "sealed", id: e.id, name: e.product, icon: "box", qty: n(e.qty),
+      sub: [e.ptype, e.source, fmtDate(e.bought_on)].filter(Boolean).join(" · "), cost: n(e.qty) * n(e.unit_cost),
+      priced: hasVal(e.unit_value), value: hasVal(e.unit_value) ? n(e.qty) * n(e.unit_value) : null, input: e.unit_value, perUnit: n(e.qty) > 1 })),
+    ...d.log.filter((e) => e.status === "holding").map((e) => ({ t: "log", id: e.id, name: e.item, icon: kindIcon(e.kind), qty: n(e.qty),
+      sub: [e.kind, e.source, fmtDate(e.happened_on)].filter(Boolean).join(" · ") + (e.remarks ? " — " + e.remarks : ""), cost: n(e.cost),
+      priced: hasVal(e.value), value: hasVal(e.value) ? n(e.value) : null, input: e.value, perUnit: false })),
+  ];
+}
+function summary(d) {
+  const s = { sealedCost: 0, sealedValue: 0, sealedPricedCost: 0, sealedUnits: 0, cardCost: 0, cardValue: 0, cardPricedCost: 0, cardCount: 0,
+              unpriced: 0, realized: 0, soldCount: 0, ripCost: 0, ripValue: 0, ripPacks: 0, ripPriced: 0 };
+  for (const h of holdingsOf(d)) {
+    const k = h.t === "sealed" ? "sealed" : "card";
+    s[k + "Cost"] += h.cost;
+    if (h.t === "sealed") s.sealedUnits += h.qty; else s.cardCount += 1;
+    if (h.priced) { s[k + "Value"] += h.value; s[k + "PricedCost"] += h.cost; } else s.unpriced++;
+  }
+  for (const e of d.sealed) if (e.status === "sold") { s.realized += n(e.sold_for) - n(e.qty) * n(e.unit_cost); s.soldCount++; }
+  for (const e of d.log) {
+    if (isRip(e.kind)) { s.ripCost += n(e.cost); s.ripPacks += 1; if (hasVal(e.value)) { s.ripValue += n(e.value); s.ripPriced += n(e.cost); } }
+    if (e.status === "sold") { s.realized += n(e.sold_for) - n(e.cost); s.soldCount++; }
+  }
+  s.cost = s.sealedCost + s.cardCost; s.value = s.sealedValue + s.cardValue;
+  s.pricedCost = s.sealedPricedCost + s.cardPricedCost; s.unreal = s.value - s.pricedCost;
+  return s;
+}
+
+// ------------------------------------------------------------------ Holdings tab
+const holdFilter = { show: "all" };
+function renderAssets() {
+  const d = DATA, s = summary(d);
+  const total = s.value || 1;
+  let holdings = holdingsOf(d).sort((a, b) => (a.priced === b.priced ? (b.value ?? 0) - (a.value ?? 0) || b.cost - a.cost : a.priced ? 1 : -1));
+  if (holdFilter.show === "sealed") holdings = holdings.filter((h) => h.t === "sealed");
+  if (holdFilter.show === "cards") holdings = holdings.filter((h) => h.t === "log");
+  const empty = !d.sealed.length && !d.log.length;
+  const plPill = (v, c) => `<span class="amt ${plCls(v - c)}">${signed(v - c)}</span>`;
+  app.innerHTML = `
+    <div class="hero">
+      <div class="lbl">Total value (your prices)</div>
+      <div class="big num">${money(s.value)}</div>
+      <div class="sub"><span>Cost ${money(s.cost)}</span>${s.pricedCost ? `<span>Unrealised <b class="num">${signed(s.unreal)}</b> (${pct(s.unreal, s.pricedCost)})</span>` : ""}</div>
+      ${s.unpriced ? `<div class="sub" style="margin-top:6px"><span>⚠ ${s.unpriced} holding${s.unpriced === 1 ? " has" : "s have"} no value yet. Type one in below.</span></div>` : ""}
+    </div>
+    ${empty ? `<div class="card empty">Nothing logged yet.<br><br>
+        <a href="#/log">Log a rip or a single</a> &nbsp;·&nbsp; <a href="#/sealed">Add a sealed product</a></div>` : `
+    <div class="tiles">
+      <div class="tile"><div class="lbl">Sealed</div><div class="v">${money(s.sealedValue)}</div>
+        <div class="s">${s.sealedUnits} unit${s.sealedUnits === 1 ? "" : "s"} · cost ${money(s.sealedCost)}</div>
+        ${s.sealedPricedCost ? `<div class="s">${plPill(s.sealedValue, s.sealedPricedCost)}</div>` : ""}</div>
+      <div class="tile"><div class="lbl">Cards &amp; slabs</div><div class="v">${money(s.cardValue)}</div>
+        <div class="s">${s.cardCount} entr${s.cardCount === 1 ? "y" : "ies"} · cost ${money(s.cardCost)}</div>
+        ${s.cardPricedCost ? `<div class="s">${plPill(s.cardValue, s.cardPricedCost)}</div>` : ""}</div>
+      <div class="tile"><div class="lbl">Realised profit</div><div class="v">${signed(s.realized)}</div>
+        <div class="s">from ${s.soldCount} sale${s.soldCount === 1 ? "" : "s"}</div></div>
+      <div class="tile"><div class="lbl">Packs &amp; breaks</div><div class="v">${money(s.ripCost)}</div>
+        <div class="s">spent over ${s.ripPacks} buy${s.ripPacks === 1 ? "" : "s"}${s.ripPriced ? ` · pulls ${pct(s.ripValue, s.ripPriced)} of cost` : ""}</div>
+        ${s.ripPriced ? `<div class="s">pulls worth ${money(s.ripValue)} ${plPill(s.ripValue, s.ripPriced)}</div>` : ""}</div>
+    </div>
+    ${s.value ? `<div class="card">
+      <div class="row"><b>Where your value sits</b><span class="muted num">${money(s.value)}</span></div>
+      <div class="split" role="img" aria-label="Sealed ${pct(s.sealedValue, total)}, cards ${pct(s.cardValue, total)}">
+        <i style="width:${(s.sealedValue / total) * 100}%;background:var(--c0)"></i><i style="width:${(s.cardValue / total) * 100}%;background:var(--c1)"></i></div>
+      <div class="legend"><span><i class="dot" style="background:var(--c0)"></i>Sealed <b>${pct(s.sealedValue, s.value)}</b></span>
+        <span><i class="dot" style="background:var(--c1)"></i>Cards &amp; slabs <b>${pct(s.cardValue, s.value)}</b></span></div>
+    </div>` : ""}
+    <div class="row" style="margin:22px 0 8px"><h2 style="margin:0">Holdings</h2></div>
+    <div class="seg">${[["all", "All"], ["cards", "Cards & slabs"], ["sealed", "Sealed"]].map(([v, l]) =>
+      `<button type="button" class="segbtn ${holdFilter.show === v ? "on" : ""}" data-show="${v}">${l}</button>`).join("")}</div>
+    <p class="hint" style="margin:4px 2px 10px">Type your own value into each box (it saves when you leave the box). Leave blank if not priced yet.</p>
+    ${holdings.length ? holdings.map((h) => `<div class="card ent">
+        <span class="kb">${ico(h.icon)}</span>
+        <div class="body"><div class="title">${esc(h.name)}${h.qty > 1 ? ` <span class="muted">×${h.qty}</span>` : ""}</div>
+          <div class="meta">${esc(h.sub)}</div>
+          <div class="figs"><span>Cost <b class="num">${money(h.cost)}</b></span>${h.priced ? `<span>Value <b class="num">${money(h.value)}</b></span>${plPill(h.value, h.cost)}` : `<span class="tag gone">No value yet</span>`}</div></div>
+        <label class="valbox"><span>${h.perUnit ? "Value each" : "Value"} (S$)</span>
+          <input type="number" step="0.01" min="0" inputmode="decimal" placeholder="—" value="${hasVal(h.input) ? esc(n(h.input)) : ""}" data-val="${h.t}:${h.id}"></label>
+      </div>`).join("") : `<div class="card empty">Nothing you're holding here.</div>`}
+    `}`;
+  app.querySelectorAll("[data-show]").forEach((b) => (b.onclick = () => { holdFilter.show = b.dataset.show; renderAssets(); }));
+  app.querySelectorAll("[data-val]").forEach((inp) => {
+    inp.onkeydown = (e) => { if (e.key === "Enter") inp.blur(); };
+    inp.onchange = async () => {
+      const [t, id] = inp.dataset.val.split(":");
+      const raw = inp.value.trim(), v = raw === "" ? null : Number(raw);
+      if (v !== null && (!Number.isFinite(v) || v < 0)) { toast("Value must be a number, 0 or more."); return; }
+      inp.disabled = true;
+      try {
+        const saved = await call("poke_set_value", { p_table: t, p_id: id, p_value: v });
+        const list = t === "log" ? "log" : "sealed";
+        DATA[list] = DATA[list].map((r) => (r.id === saved.id ? saved : r));
+        const y = scrollY; renderAssets(); scrollTo(0, y); toast("Value saved.", "ok");
+      } catch (err) { inp.disabled = false; showErr(err); }
+    };
+  });
+}
+
+// ------------------------------------------------------------------ modal helper
+function openModal(html, onReady) {
+  const wrap = document.createElement("div");
+  wrap.className = "scrim2";
+  wrap.innerHTML = `<div class="modal" role="dialog" aria-modal="true">${html}<button type="button" class="mclose" aria-label="Close">${ico("x")}</button></div>`;
+  const close = () => { wrap.remove(); document.body.classList.remove("modal-open"); document.removeEventListener("keydown", onKey); };
+  const onKey = (e) => { if (e.key === "Escape") close(); };
+  wrap.addEventListener("mousedown", (e) => { if (e.target === wrap) close(); });
+  wrap.querySelector(".mclose").onclick = close;
+  document.addEventListener("keydown", onKey);
+  document.body.appendChild(wrap); document.body.classList.add("modal-open");
+  onReady(wrap.querySelector(".modal"), close);
+}
+const opts = (list, cur) => list.map((o) => { const [v, l] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(l)}</option>`; }).join("");
+const field = (m, name) => m.querySelector(`[name="${name}"]`);
+const optVal = (m, name) => { const v = field(m, name).value.trim(); return v === "" ? null : Number(v); };
+const numVal = (m, name) => { const v = field(m, name).value.trim(); return v === "" ? 0 : Number(v); };
+
+// ------------------------------------------------------------------ Rips & singles page (columns follow your Pokemon sheet)
+const logFilter = { q: "", kind: "", status: "" };
+const kindList = (base, used) => [...new Set([...base, ...used.filter(Boolean)])];
+function logForm(e) {
+  const x = e || { kind: "Booster", happened_on: today(), qty: 1, status: "holding" };
+  const kinds = kindList(LOG_KINDS, DATA.log.map((r) => r.kind));
+  openModal(`
+    <h3>${e ? "Edit entry" : "Add entry"}</h3>
+    <label class="f">Item<input name="item" value="${esc(x.item)}" maxlength="200" placeholder="e.g. 30th Anniversary, Kingdra hyperrare"></label>
+    <div class="grid2">
+      <label class="f">Kind<input name="kind" list="logkinds" value="${esc(x.kind)}" maxlength="40" placeholder="Booster, NPL, Singles…"></label>
+      <label class="f">Date<input name="happened_on" type="date" value="${esc(x.happened_on || "")}"></label>
+    </div>
+    <datalist id="logkinds">${kinds.map((k) => `<option value="${esc(k)}">`).join("")}</datalist>
+    <div class="grid3">
+      <label class="f">Quantity<input name="qty" type="number" min="1" step="1" inputmode="numeric" value="${esc(x.qty)}"></label>
+      <label class="f">Price (S$)<input name="price" type="number" step="0.01" min="0" inputmode="decimal" value="${e ? esc(n(x.price)) : ""}" placeholder="each"></label>
+      <label class="f">Subtotal<input name="subtotal" readonly tabindex="-1" style="background:var(--bg)"></label>
+    </div>
+    <label class="f">From<input name="source" value="${esc(x.source)}" maxlength="120" placeholder="Shop, TikTok seller…"></label>
+    <label class="f">Remarks<input name="remarks" value="${esc(x.remarks)}" maxlength="1000" placeholder="e.g. Classic above, 10 pack"></label>
+    <label class="f">Notes / verdict<textarea name="notes" maxlength="2000" placeholder="What you pulled, was it worth it…">${esc(x.notes)}</textarea></label>
+    <div class="grid3">
+      <label class="f">Your value (S$)<input name="value" type="number" step="0.01" min="0" inputmode="decimal" value="${hasVal(x.value) ? esc(n(x.value)) : ""}" placeholder="optional"></label>
+      <label class="f">Status<select name="status">${opts(LOG_STATUS, x.status)}</select></label>
+      <label class="f" data-sold>Sold for (S$)<input name="sold_for" type="number" step="0.01" min="0" inputmode="decimal" value="${n(x.sold_for) ? esc(n(x.sold_for)) : ""}" placeholder="0.00"></label>
+    </div>
+    <p class="hint">Your value is your own price for what you're holding (blank is fine, fill it in later on the Holdings tab).</p>
+    <div class="formbtns"><button type="button" data-save>${e ? "Save" : "Add"}</button><button type="button" class="ghost" data-cancel>Cancel</button></div>
+  `, (m, close) => {
+    const upd = () => {
+      const q = Math.max(1, parseInt(field(m, "qty").value, 10) || 1);
+      field(m, "subtotal").value = money(Math.round(q * numVal(m, "price") * 100) / 100);
+      m.querySelector("[data-sold]").style.visibility = field(m, "status").value === "sold" ? "" : "hidden";
+    };
+    ["qty", "price", "status"].forEach((k) => (field(m, k).oninput = field(m, k).onchange = upd));
+    field(m, "kind").onchange = () => { if (field(m, "kind").value.trim().toLowerCase() === "sell") { field(m, "status").value = "sold"; upd(); } };
+    upd();
+    if (!e) field(m, "item").focus();
+    m.querySelector("[data-cancel]").onclick = close;
+    m.querySelector("[data-save]").onclick = async (ev) => {
+      const row = {
+        id: e ? e.id : "", item: field(m, "item").value.trim(), kind: field(m, "kind").value.trim() || "Other", happened_on: field(m, "happened_on").value,
+        qty: Math.max(1, parseInt(field(m, "qty").value, 10) || 1), price: numVal(m, "price"), source: field(m, "source").value,
+        remarks: field(m, "remarks").value, notes: field(m, "notes").value, value: optVal(m, "value"), status: field(m, "status").value,
+        sold_for: field(m, "status").value === "sold" ? numVal(m, "sold_for") : 0,
+      };
+      if (!row.item) { toast("Enter the item."); field(m, "item").focus(); return; }
+      if ([row.price, row.value ?? 0, row.sold_for].some((v) => !Number.isFinite(v) || v < 0)) { toast("Amounts must be numbers, 0 or more."); return; }
+      ev.target.disabled = true;
+      try {
+        const saved = await call("poke_save_log", { p_row: row });
+        if (e) DATA.log = DATA.log.map((r) => (r.id === saved.id ? saved : r)); else DATA.log.unshift(saved);
+        DATA.log.sort(byDate("happened_on"));
+        close(); toast(e ? "Saved." : "Added.", "ok"); renderLog();
+      } catch (err) { ev.target.disabled = false; showErr(err); }
+    };
+  });
+}
+const byDate = (k) => (a, b) => (b[k] || "").localeCompare(a[k] || "") || (b.created_at || "").localeCompare(a.created_at || "");
+function renderLog() {
+  const q = logFilter.q.toLowerCase();
+  const kinds = [...new Set(DATA.log.map((e) => e.kind))].sort();
+  const rows = DATA.log.filter((e) => (!logFilter.kind || e.kind === logFilter.kind) && (!logFilter.status || e.status === logFilter.status)
+    && (!q || [e.item, e.kind, e.source, e.remarks, e.notes].join(" ").toLowerCase().includes(q)));
+  const t = rows.reduce((a, e) => ({ cost: a.cost + n(e.cost), qty: a.qty + n(e.qty) }), { cost: 0, qty: 0 });
+  app.innerHTML = `
+    <div class="pagehead"><h2 class="page">Rips &amp; singles</h2>
+      <div class="btns" style="display:flex;gap:6px"><button class="ghost" id="csv" title="Export CSV" aria-label="Export CSV">${ico("download")}</button><button id="add">＋ Add</button></div></div>
+    <div class="filters">
+      <input class="q" id="fq" type="search" placeholder="Search item, from, remarks, notes…" value="${esc(logFilter.q)}">
+      <select id="fk"><option value="">All kinds</option>${opts(kinds, logFilter.kind)}</select>
+      <select id="fs"><option value="">Any status</option>${opts(LOG_STATUS, logFilter.status)}</select>
+    </div>
+    <div class="totals"><span>${rows.length} entr${rows.length === 1 ? "y" : "ies"}</span><span>Total <b>${money(t.cost)}</b></span></div>
+    <div id="list">${rows.length ? rows.map(logRow).join("") : `<div class="card empty">${DATA.log.length ? "No entries match." : "No entries yet. Tap ＋ Add."}</div>`}</div>`;
+  $("add").onclick = () => logForm();
+  $("csv").onclick = () => exportCsv("poke-trak-pokemon.csv", ["Item", "Quantity", "Price", "Subtotal", "From", "Date", "Kind", "Remarks", "Verdict / notes", "Your value", "Status", "Sold for"],
+    DATA.log.map((e) => [e.item, e.qty, n(e.price).toFixed(2), n(e.cost).toFixed(2), e.source, e.happened_on || "", e.kind, e.remarks, e.notes, hasVal(e.value) ? n(e.value).toFixed(2) : "", e.status, n(e.sold_for) ? n(e.sold_for).toFixed(2) : ""]));
+  $("fq").oninput = (ev) => { logFilter.q = ev.target.value; const pos = ev.target.selectionStart; renderLog(); $("fq").focus(); $("fq").setSelectionRange(pos, pos); };
+  $("fk").onchange = (ev) => { logFilter.kind = ev.target.value; renderLog(); };
+  $("fs").onchange = (ev) => { logFilter.status = ev.target.value; renderLog(); };
+  bindRowButtons(DATA.log, logForm, "poke_delete_log", (id) => { DATA.log = DATA.log.filter((r) => r.id !== id); renderLog(); });
+}
+const statusTag = (list, st) => `<span class="tag ${esc(st)}">${esc((list.find((s) => s[0] === st) || [, st])[1])}</span>`;
+function logRow(e) {
+  const pl = e.status === "sold" ? n(e.sold_for) - n(e.cost) : hasVal(e.value) ? n(e.value) - n(e.cost) : null;
+  return `<div class="card ent">
+    <span class="kb" title="${esc(e.kind)}">${ico(kindIcon(e.kind))}</span>
+    <div class="body">
+      <div class="title">${esc(e.item)}${n(e.qty) > 1 ? ` <span class="muted">×${e.qty}</span>` : ""}</div>
+      <div class="meta">${[e.kind, e.source, fmtDate(e.happened_on)].filter(Boolean).map(esc).join(" · ")}</div>
+      ${e.remarks ? `<div class="meta">${esc(e.remarks)}</div>` : ""}
+      <div class="figs"><span><b class="num">${money(e.cost)}</b>${n(e.qty) > 1 ? ` <span class="muted">(${money(e.price)} ea)</span>` : ""}</span>
+        ${e.status === "sold" ? `<span>Sold <b class="num">${money(e.sold_for)}</b></span>` : hasVal(e.value) ? `<span>Value <b class="num">${money(e.value)}</b></span>` : ""}
+        ${pl === null ? "" : `<span class="amt ${plCls(pl)}">${signed(pl)}</span>`}</div>
+      ${e.notes ? `<div class="note">${esc(e.notes)}</div>` : ""}
+    </div>
+    <div class="side">${statusTag(LOG_STATUS, e.status)}
+      <div class="btns"><button class="icon" data-edit="${e.id}" aria-label="Edit">${ico("edit")}</button><button class="icon del" data-del="${e.id}" aria-label="Delete">${ico("trash")}</button></div></div>
+  </div>`;
+}
+function bindRowButtons(list, form, delFn, afterDel) {
+  app.querySelectorAll("[data-edit]").forEach((b) => (b.onclick = () => form(list.find((r) => r.id === b.dataset.edit))));
+  app.querySelectorAll("[data-del]").forEach((b) => (b.onclick = async () => {
+    if (!confirm("Delete this entry? This can't be undone.")) return;
+    b.disabled = true;
+    try { await call(delFn, { p_id: b.dataset.del }); afterDel(b.dataset.del); toast("Deleted.", "ok"); }
+    catch (err) { b.disabled = false; showErr(err); }
+  }));
+}
+
+// ------------------------------------------------------------------ Sealed page (columns follow your Sealed Product sheet)
+const sealedFilter = { q: "", status: "holding" };
+function sealedForm(e) {
+  const x = e || { bought_on: today(), qty: 1, ptype: "ETB", status: "holding" };
+  const kinds = kindList(SEALED_KINDS, DATA.sealed.map((r) => r.ptype));
+  openModal(`
+    <h3>${e ? "Edit sealed product" : "Add sealed product"}</h3>
+    <label class="f">Item<input name="product" value="${esc(x.product)}" maxlength="200" placeholder="e.g. Prismatic Evol"></label>
+    <div class="grid2">
+      <label class="f">Kind<input name="ptype" list="sealkinds" value="${esc(x.ptype)}" maxlength="40" placeholder="ETB, SPC, Booster bundle…"></label>
+      <label class="f">Date<input name="bought_on" type="date" value="${esc(x.bought_on || "")}"></label>
+    </div>
+    <datalist id="sealkinds">${kinds.map((k) => `<option value="${esc(k)}">`).join("")}</datalist>
+    <div class="grid3">
+      <label class="f">Quantity<input name="qty" type="number" min="1" step="1" inputmode="numeric" value="${esc(x.qty)}"></label>
+      <label class="f">Price (S$)<input name="unit_cost" type="number" step="0.01" min="0" inputmode="decimal" value="${e ? esc(n(x.unit_cost)) : ""}" placeholder="each"></label>
+      <label class="f">Subtotal<input name="subtotal" readonly tabindex="-1" style="background:var(--bg)"></label>
+    </div>
+    <label class="f">From<input name="source" value="${esc(x.source)}" maxlength="120" placeholder="Shop, TikTok seller…"></label>
+    <label class="f">Remarks<input name="remarks" value="${esc(x.remarks)}" maxlength="1000" placeholder="e.g. TikTok 112 off 400"></label>
+    <label class="f">Notes / verdict<textarea name="notes" maxlength="2000">${esc(x.notes)}</textarea></label>
+    <div class="grid3">
+      <label class="f">Your value each (S$)<input name="unit_value" type="number" step="0.01" min="0" inputmode="decimal" value="${hasVal(x.unit_value) ? esc(n(x.unit_value)) : ""}" placeholder="optional"></label>
+      <label class="f">Status<select name="status">${opts(SEALED_STATUS, x.status)}</select></label>
+      <label class="f" data-sold>Sold for, total<input name="sold_for" type="number" step="0.01" min="0" inputmode="decimal" value="${n(x.sold_for) ? esc(n(x.sold_for)) : ""}" placeholder="0.00"></label>
+    </div>
+    <div class="formbtns"><button type="button" data-save>${e ? "Save" : "Add"}</button><button type="button" class="ghost" data-cancel>Cancel</button></div>
+  `, (m, close) => {
+    const upd = () => {
+      const q = Math.max(1, parseInt(field(m, "qty").value, 10) || 1);
+      field(m, "subtotal").value = money(Math.round(q * numVal(m, "unit_cost") * 100) / 100);
+      m.querySelector("[data-sold]").style.visibility = field(m, "status").value === "sold" ? "" : "hidden";
+    };
+    ["status", "qty", "unit_cost"].forEach((k) => (field(m, k).oninput = field(m, k).onchange = upd));
+    upd();
+    if (!e) field(m, "product").focus();
+    m.querySelector("[data-cancel]").onclick = close;
+    m.querySelector("[data-save]").onclick = async (ev) => {
+      const row = {
+        id: e ? e.id : "", product: field(m, "product").value.trim(), ptype: field(m, "ptype").value.trim() || "Other", bought_on: field(m, "bought_on").value,
+        qty: Math.max(1, parseInt(field(m, "qty").value, 10) || 1), unit_cost: numVal(m, "unit_cost"), source: field(m, "source").value,
+        remarks: field(m, "remarks").value, notes: field(m, "notes").value, unit_value: optVal(m, "unit_value"), status: field(m, "status").value,
+        sold_for: field(m, "status").value === "sold" ? numVal(m, "sold_for") : 0,
+      };
+      if (!row.product) { toast("Enter the item."); field(m, "product").focus(); return; }
+      if ([row.unit_cost, row.unit_value ?? 0, row.sold_for].some((v) => !Number.isFinite(v) || v < 0)) { toast("Amounts must be numbers, 0 or more."); return; }
+      ev.target.disabled = true;
+      try {
+        const saved = await call("poke_save_sealed", { p_row: row });
+        if (e) DATA.sealed = DATA.sealed.map((r) => (r.id === saved.id ? saved : r)); else DATA.sealed.unshift(saved);
+        DATA.sealed.sort(byDate("bought_on"));
+        close(); toast(e ? "Saved." : "Added.", "ok"); renderSealed();
+      } catch (err) { ev.target.disabled = false; showErr(err); }
+    };
+  });
+}
+function renderSealed() {
+  const q = sealedFilter.q.toLowerCase();
+  const rows = DATA.sealed.filter((e) => (!sealedFilter.status || e.status === sealedFilter.status)
+    && (!q || [e.product, e.ptype, e.source, e.remarks, e.notes].join(" ").toLowerCase().includes(q)));
+  const t = rows.reduce((a, e) => ({ units: a.units + n(e.qty), cost: a.cost + n(e.qty) * n(e.unit_cost), value: a.value + (hasVal(e.unit_value) ? n(e.qty) * n(e.unit_value) : 0),
+    pc: a.pc + (hasVal(e.unit_value) ? n(e.qty) * n(e.unit_cost) : 0) }), { units: 0, cost: 0, value: 0, pc: 0 });
+  app.innerHTML = `
+    <div class="pagehead"><h2 class="page">Sealed products</h2>
+      <div class="btns" style="display:flex;gap:6px"><button class="ghost" id="csv" title="Export CSV" aria-label="Export CSV">${ico("download")}</button><button id="add">＋ Add</button></div></div>
+    <div class="seg" role="tablist">${[["holding", "Holding"], ["opened", "Opened"], ["sold", "Sold"], ["", "All"]].map(([v, l]) =>
+      `<button type="button" class="segbtn ${sealedFilter.status === v ? "on" : ""}" data-st="${v}">${l} <span class="muted">${DATA.sealed.filter((e) => !v || e.status === v).length}</span></button>`).join("")}</div>
+    <div class="filters" style="grid-template-columns:1fr"><input class="q" id="fq" type="search" placeholder="Search item, kind, from, remarks…" value="${esc(sealedFilter.q)}"></div>
+    <div class="totals"><span>${t.units} unit${t.units === 1 ? "" : "s"}</span><span>Total <b>${money(t.cost)}</b></span>${t.pc ? `<span>Your value <b>${money(t.value)}</b></span>
+      <span><span class="amt ${plCls(t.value - t.pc)}">${signed(t.value - t.pc)}</span></span>` : ""}</div>
+    <div>${rows.length ? rows.map(sealedRow).join("") : `<div class="card empty">${DATA.sealed.length ? "Nothing here." : "No sealed products yet. Tap ＋ Add."}</div>`}</div>`;
+  $("add").onclick = () => sealedForm();
+  $("csv").onclick = () => exportCsv("poke-trak-sealed.csv", ["Item", "Quantity", "Price", "Subtotal", "From", "Date", "Kind", "Remarks", "Verdict / notes", "Your value each", "Status", "Sold for"],
+    DATA.sealed.map((e) => [e.product, e.qty, n(e.unit_cost).toFixed(2), (n(e.qty) * n(e.unit_cost)).toFixed(2), e.source, e.bought_on || "", e.ptype, e.remarks, e.notes, hasVal(e.unit_value) ? n(e.unit_value).toFixed(2) : "", e.status, n(e.sold_for) ? n(e.sold_for).toFixed(2) : ""]));
+  app.querySelectorAll("[data-st]").forEach((b) => (b.onclick = () => { sealedFilter.status = b.dataset.st; renderSealed(); }));
+  $("fq").oninput = (ev) => { sealedFilter.q = ev.target.value; const pos = ev.target.selectionStart; renderSealed(); $("fq").focus(); $("fq").setSelectionRange(pos, pos); };
+  bindRowButtons(DATA.sealed, sealedForm, "poke_delete_sealed", (id) => { DATA.sealed = DATA.sealed.filter((r) => r.id !== id); renderSealed(); });
+}
+function sealedRow(e) {
+  const cost = n(e.qty) * n(e.unit_cost), priced = hasVal(e.unit_value), val = n(e.qty) * n(e.unit_value);
+  const pl = e.status === "sold" ? n(e.sold_for) - cost : priced && e.status === "holding" ? val - cost : null;
+  return `<div class="card ent">
+    <span class="kb">${ico("box")}</span>
+    <div class="body">
+      <div class="title">${esc(e.product)}${n(e.qty) > 1 ? ` <span class="muted">×${e.qty}</span>` : ""}</div>
+      <div class="meta">${[e.ptype, e.source, fmtDate(e.bought_on)].filter(Boolean).map(esc).join(" · ")}</div>
+      ${e.remarks ? `<div class="meta">${esc(e.remarks)}</div>` : ""}
+      <div class="figs"><span><b class="num">${money(cost)}</b>${n(e.qty) > 1 ? ` <span class="muted">(${money(e.unit_cost)} ea)</span>` : ""}</span>
+        ${e.status === "sold" ? `<span>Sold <b class="num">${money(e.sold_for)}</b></span>` : priced ? `<span>Value <b class="num">${money(val)}</b></span>` : ""}
+        ${pl === null ? "" : `<span class="amt ${plCls(pl)}">${signed(pl)}</span>`}</div>
+      ${e.notes ? `<div class="note">${esc(e.notes)}</div>` : ""}
+    </div>
+    <div class="side">${statusTag(SEALED_STATUS, e.status)}
+      <div class="btns"><button class="icon" data-edit="${e.id}" aria-label="Edit">${ico("edit")}</button><button class="icon del" data-del="${e.id}" aria-label="Delete">${ico("trash")}</button></div></div>
+  </div>`;
+}
+
+function exportCsv(name, head, rows) {
+  const cell = (v) => { const s = String(v ?? ""); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const csv = "﻿" + [head, ...rows].map((r) => r.map(cell).join(",")).join("\r\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// ------------------------------------------------------------------ Account page
+function renderAccount() {
+  app.innerHTML = `
+    <div class="pagehead"><h2 class="page">Account</h2></div>
+    <div class="card"><div class="row" style="justify-content:flex-start">${av(session.display_name || session.username, "", session.avatar)}
+      <div><b>${esc(session.display_name || session.username)}</b><div class="muted">@${esc(session.username)} · same account as SplitDumb</div></div></div></div>
+    <h2>Display name</h2>
+    <div class="card"><input id="dn" value="${esc(session.display_name || session.username)}" maxlength="30"><button id="savedn">Save name</button></div>
+    <h2>Change password</h2>
+    <div class="card">
+      <input id="op" type="password" placeholder="Current password" autocomplete="current-password">
+      <input id="np" type="password" placeholder="New password (at least 6 characters)" autocomplete="new-password">
+      <input id="np2" type="password" placeholder="Confirm new password" autocomplete="new-password">
+      <button id="savepw">Change password</button>
+      <div class="muted">This changes it for SplitDumb too, and signs you out on other devices.</div>
+    </div>
+    <button class="logout" id="logout">Log out</button>`;
+  $("logout").onclick = logout;
+  $("savedn").onclick = async () => {
+    try { const u = await call("set_display_name", { p_name: $("dn").value }); setSession({ ...session, display_name: u.display_name }); renderShell(); renderAccount(); toast("Name saved.", "ok"); }
+    catch (e) { showErr(e); }
+  };
+  $("savepw").onclick = async () => {
+    if ($("np").value !== $("np2").value) { toast("New passwords don't match."); return; }
+    try { await call("change_password", { p_old: $("op").value, p_new: $("np").value }); ["op", "np", "np2"].forEach((id) => ($(id).value = "")); toast("Password changed.", "ok"); }
+    catch (e) { showErr(e); }
+  };
+}
+
+// ------------------------------------------------------------------ routing
+async function route() {
+  if (!configured || !sb) { renderShell(); app.innerHTML = `<div class="card">Couldn't start: check <code>config.js</code> and your connection.</div>`; return; }
+  if (!session) { renderShell(); return renderAuth(); }
+  renderShell();
+  const h = location.hash || "#/";
+  if (h === "#/account") return renderAccount();
+  if (!DATA) app.innerHTML = `<div class="loading" role="status" aria-label="Loading"><span class="spinner"></span></div>`;
+  try { await loadData(); }
+  catch (e) { if (e.expired) { renderShell(); return renderAuth("Session expired. Please log in again."); } app.innerHTML = `<div class="card err">${esc(friendly(e.message))}</div>`; return; }
+  if (h === "#/log") renderLog();
+  else if (h === "#/sealed") renderSealed();
+  else renderAssets();
+  try { localStorage.setItem("poke_lastHash", h); } catch {}
+}
+window.addEventListener("hashchange", route);
+try { const last = localStorage.getItem("poke_lastHash"); if (!location.hash && last && last !== "#/") history.replaceState(null, "", location.pathname + location.search + last); } catch {}
+route();
+</script>
+</body>
+</html>
