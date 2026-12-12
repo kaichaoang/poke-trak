@@ -43,7 +43,14 @@ create table if not exists poke_sealed (
   created_at timestamptz not null default now()
 );
 
--- upgrade older installs: values became optional
+-- upgrade older installs: values became optional; fields that follow the spreadsheet
+alter table poke_log add column if not exists price numeric(12,2) not null default 0;   -- per unit; cost = qty * price (the Subtotal)
+alter table poke_log add column if not exists remarks text not null default '';
+alter table poke_log alter column kind set default 'Booster';                           -- free text: Booster, NPL, PodBreak, Singles…
+alter table poke_log alter column happened_on drop not null;
+alter table poke_sealed add column if not exists remarks text not null default '';
+alter table poke_sealed alter column bought_on drop not null;
+alter table poke_sealed alter column ptype set default 'ETB';
 alter table poke_log alter column value drop not null, alter column value drop default;
 alter table poke_sealed alter column unit_value drop not null, alter column unit_value drop default;
 
@@ -62,34 +69,36 @@ as $$
 declare uid uuid := auth_user(p_token);
 begin
   return jsonb_build_object(
-    'log',    coalesce((select jsonb_agg(to_jsonb(l) - 'user_id' order by l.happened_on desc, l.created_at desc) from poke_log l where l.user_id = uid), '[]'::jsonb),
-    'sealed', coalesce((select jsonb_agg(to_jsonb(s) - 'user_id' order by s.bought_on desc, s.created_at desc) from poke_sealed s where s.user_id = uid), '[]'::jsonb));
+    'log',    coalesce((select jsonb_agg(to_jsonb(l) - 'user_id' order by l.happened_on desc nulls last, l.created_at desc) from poke_log l where l.user_id = uid), '[]'::jsonb),
+    'sealed', coalesce((select jsonb_agg(to_jsonb(s) - 'user_id' order by s.bought_on desc nulls last, s.created_at desc) from poke_sealed s where s.user_id = uid), '[]'::jsonb));
 end $$;
 
+drop function if exists poke_save_log(text, jsonb);
 create or replace function poke_save_log(p_token text, p_row jsonb) returns jsonb
 language plpgsql security definer set search_path = public, extensions, pg_temp
 as $$
 declare uid uuid := auth_user(p_token); r poke_log; rid uuid := nullif(p_row->>'id', '')::uuid;
   nm text := btrim(coalesce(p_row->>'item', ''));
+  k text := btrim(coalesce(p_row->>'kind', ''));
+  q int := greatest(1, coalesce(nullif(p_row->>'qty','')::int, 1));
+  pr numeric := coalesce(nullif(p_row->>'price','')::numeric, 0);
   v numeric := nullif(btrim(coalesce(p_row->>'value','')), '')::numeric;
+  d date := nullif(p_row->>'happened_on','')::date;
+  st text := coalesce(nullif(p_row->>'status',''), 'holding');
 begin
-  if nm = '' then raise exception 'Enter a name'; end if;
-  if coalesce(p_row->>'kind', '') not in ('rip','buy','sell','trade','grade','other') then raise exception 'Pick a type'; end if;
-  if coalesce(p_row->>'status', 'holding') not in ('holding','sold','gone') then raise exception 'Bad status'; end if;
+  if nm = '' then raise exception 'Enter the item'; end if;
+  if k = '' then k := 'Other'; end if;
+  if st not in ('holding','sold','gone') then raise exception 'Bad status'; end if;
+  if pr < 0 or coalesce(v, 0) < 0 then raise exception 'Amounts must be 0 or more'; end if;
   if rid is null then
-    insert into poke_log(user_id, happened_on, kind, item, set_name, card_no, grade, qty, cost, value, sold_for, status, source, notes)
-    values (uid, coalesce(nullif(p_row->>'happened_on','')::date, current_date), p_row->>'kind', left(nm, 200),
-            left(btrim(coalesce(p_row->>'set_name','')), 120), left(btrim(coalesce(p_row->>'card_no','')), 30), left(btrim(coalesce(p_row->>'grade','')), 30),
-            greatest(1, coalesce(nullif(p_row->>'qty','')::int, 1)),
-            coalesce(nullif(p_row->>'cost','')::numeric, 0), v, coalesce(nullif(p_row->>'sold_for','')::numeric, 0),
-            coalesce(nullif(p_row->>'status',''), 'holding'), left(btrim(coalesce(p_row->>'source','')), 120), left(coalesce(p_row->>'notes',''), 2000))
+    insert into poke_log(user_id, happened_on, kind, item, qty, price, cost, value, sold_for, status, source, remarks, notes)
+    values (uid, d, left(k, 40), left(nm, 200), q, pr, round(q * pr, 2), v, coalesce(nullif(p_row->>'sold_for','')::numeric, 0),
+            st, left(btrim(coalesce(p_row->>'source','')), 120), left(coalesce(p_row->>'remarks',''), 1000), left(coalesce(p_row->>'notes',''), 2000))
     returning * into r;
   else
-    update poke_log set happened_on = coalesce(nullif(p_row->>'happened_on','')::date, happened_on), kind = p_row->>'kind', item = left(nm, 200),
-      set_name = left(btrim(coalesce(p_row->>'set_name','')), 120), card_no = left(btrim(coalesce(p_row->>'card_no','')), 30), grade = left(btrim(coalesce(p_row->>'grade','')), 30),
-      qty = greatest(1, coalesce(nullif(p_row->>'qty','')::int, 1)),
-      cost = coalesce(nullif(p_row->>'cost','')::numeric, 0), value = v, sold_for = coalesce(nullif(p_row->>'sold_for','')::numeric, 0),
-      status = coalesce(nullif(p_row->>'status',''), 'holding'), source = left(btrim(coalesce(p_row->>'source','')), 120), notes = left(coalesce(p_row->>'notes',''), 2000)
+    update poke_log set happened_on = d, kind = left(k, 40), item = left(nm, 200), qty = q, price = pr, cost = round(q * pr, 2), value = v,
+      sold_for = coalesce(nullif(p_row->>'sold_for','')::numeric, 0), status = st, source = left(btrim(coalesce(p_row->>'source','')), 120),
+      remarks = left(coalesce(p_row->>'remarks',''), 1000), notes = left(coalesce(p_row->>'notes',''), 2000)
     where id = rid and user_id = uid returning * into r;
     if r.id is null then raise exception 'Entry not found'; end if;
   end if;
@@ -105,31 +114,32 @@ begin
   return found;
 end $$;
 
+drop function if exists poke_save_sealed(text, jsonb);
 create or replace function poke_save_sealed(p_token text, p_row jsonb) returns jsonb
 language plpgsql security definer set search_path = public, extensions, pg_temp
 as $$
 declare uid uuid := auth_user(p_token); r poke_sealed; rid uuid := nullif(p_row->>'id', '')::uuid;
   nm text := btrim(coalesce(p_row->>'product', ''));
+  k text := btrim(coalesce(p_row->>'ptype', ''));
+  q int := greatest(1, coalesce(nullif(p_row->>'qty','')::int, 1));
+  pr numeric := coalesce(nullif(p_row->>'unit_cost','')::numeric, 0);
   v numeric := nullif(btrim(coalesce(p_row->>'unit_value','')), '')::numeric;
+  d date := nullif(p_row->>'bought_on','')::date;
+  st text := coalesce(nullif(p_row->>'status',''), 'holding');
 begin
-  if nm = '' then raise exception 'Enter the product name'; end if;
-  if coalesce(p_row->>'status', 'holding') not in ('holding','opened','sold') then raise exception 'Bad status'; end if;
+  if nm = '' then raise exception 'Enter the item'; end if;
+  if k = '' then k := 'Other'; end if;
+  if st not in ('holding','opened','sold') then raise exception 'Bad status'; end if;
+  if pr < 0 or coalesce(v, 0) < 0 then raise exception 'Amounts must be 0 or more'; end if;
   if rid is null then
-    insert into poke_sealed(user_id, bought_on, product, set_name, ptype, lang, qty, unit_cost, unit_value, status, sold_for, source, notes)
-    values (uid, coalesce(nullif(p_row->>'bought_on','')::date, current_date), left(nm, 200), left(btrim(coalesce(p_row->>'set_name','')), 120),
-            left(coalesce(nullif(p_row->>'ptype',''), 'Other'), 40), left(coalesce(nullif(p_row->>'lang',''), 'EN'), 10),
-            greatest(1, coalesce(nullif(p_row->>'qty','')::int, 1)),
-            coalesce(nullif(p_row->>'unit_cost','')::numeric, 0), v,
-            coalesce(nullif(p_row->>'status',''), 'holding'), coalesce(nullif(p_row->>'sold_for','')::numeric, 0),
-            left(btrim(coalesce(p_row->>'source','')), 120), left(coalesce(p_row->>'notes',''), 2000))
+    insert into poke_sealed(user_id, bought_on, product, ptype, qty, unit_cost, unit_value, status, sold_for, source, remarks, notes)
+    values (uid, d, left(nm, 200), left(k, 40), q, pr, v, st, coalesce(nullif(p_row->>'sold_for','')::numeric, 0),
+            left(btrim(coalesce(p_row->>'source','')), 120), left(coalesce(p_row->>'remarks',''), 1000), left(coalesce(p_row->>'notes',''), 2000))
     returning * into r;
   else
-    update poke_sealed set bought_on = coalesce(nullif(p_row->>'bought_on','')::date, bought_on), product = left(nm, 200),
-      set_name = left(btrim(coalesce(p_row->>'set_name','')), 120), ptype = left(coalesce(nullif(p_row->>'ptype',''), 'Other'), 40),
-      lang = left(coalesce(nullif(p_row->>'lang',''), 'EN'), 10), qty = greatest(1, coalesce(nullif(p_row->>'qty','')::int, 1)),
-      unit_cost = coalesce(nullif(p_row->>'unit_cost','')::numeric, 0), unit_value = v,
-      status = coalesce(nullif(p_row->>'status',''), 'holding'), sold_for = coalesce(nullif(p_row->>'sold_for','')::numeric, 0),
-      source = left(btrim(coalesce(p_row->>'source','')), 120), notes = left(coalesce(p_row->>'notes',''), 2000)
+    update poke_sealed set bought_on = d, product = left(nm, 200), ptype = left(k, 40), qty = q, unit_cost = pr, unit_value = v,
+      status = st, sold_for = coalesce(nullif(p_row->>'sold_for','')::numeric, 0), source = left(btrim(coalesce(p_row->>'source','')), 120),
+      remarks = left(coalesce(p_row->>'remarks',''), 1000), notes = left(coalesce(p_row->>'notes',''), 2000)
     where id = rid and user_id = uid returning * into r;
     if r.id is null then raise exception 'Product not found'; end if;
   end if;
