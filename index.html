@@ -153,6 +153,15 @@
   .hrow { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:9px 0; }
   .hrow + .hrow { border-top:1px solid var(--line); }
   .rowend { display:flex; align-items:center; gap:8px; }
+  .card.paid .lbl { font-size:12.5px; font-weight:700; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); }
+  .card.paid .big { font-size:32px; font-weight:800; letter-spacing:-.02em; margin:2px 0; }
+  .paidsplit { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:12px; }
+  .paidsplit > div { display:flex; flex-direction:column; gap:2px; background:var(--bg); border-radius:12px; padding:10px 12px; min-width:0; }
+  .paidsplit b { font-size:18px; }
+  .paidsplit .muted { font-size:13px; }
+  .askrow { display:flex; gap:8px; margin-top:12px; }
+  .askrow button { margin:0; height:44px; white-space:nowrap; display:inline-flex; align-items:center; justify-content:center; gap:8px; }
+  .askrow button:first-child { flex:2; } .askrow button.ghost { flex:1; font-size:15px; }
   .filters.f2 { grid-template-columns:minmax(0,2fr) minmax(0,1fr); }
   .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:0 10px; }
   .grid3 { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:0 10px; }
@@ -595,17 +604,70 @@ function renderSealed() {
   app.innerHTML = `
     <div class="pagehead"><h2 class="page">Sealed</h2>
       <div class="btns" style="display:flex;gap:6px"><button class="ghost" id="csv" title="Export CSV" aria-label="Export CSV">${ico("download")}</button><button id="add">＋ Add</button></div></div>
+    ${paidCard()}
     <div class="filters" style="grid-template-columns:1fr"><input class="q" id="fq" type="search" placeholder="Search item, kind, from, remarks…" value="${esc(sealedFilter.q)}"></div>
-    <div class="totals"><span>${t.units} unit${t.units === 1 ? "" : "s"}</span><span>Bought <b>${money(t.cost)}</b></span>
-      ${t.soldCost ? `<span>Sold <b>${money(t.sold)}</b> <span class="amt ${plCls(t.sold - t.soldCost)}">${signed(t.sold - t.soldCost)}</span></span>` : ""}</div>
+    ${q ? `<div class="totals"><span>${rows.length} match${rows.length === 1 ? "" : "es"}</span><span>${t.units} unit${t.units === 1 ? "" : "s"}</span><span>Paid <b>${money(t.cost)}</b></span></div>` : ""}
     <div id="formslot"></div>
     <div>${rows.length ? rows.map(sealedRow).join("") : `<div class="card empty">${DATA.sealed.length ? "Nothing matches." : "No sealed products yet. Tap ＋ Add."}</div>`}</div>`;
   $("add").onclick = () => sealedForm();
+  if ($("askclaude")) {
+    $("askclaude").onclick = () => window.open("https://claude.ai/new?q=" + encodeURIComponent(pricePrompt()), "_blank", "noopener");
+    $("copyprompt").onclick = async () => {
+      try { await navigator.clipboard.writeText(pricePrompt()); toast("Prompt copied. Paste it into Claude.", "ok"); }
+      catch { toast("Couldn't copy here. Use Open in Claude instead."); }
+    };
+  }
   $("csv").onclick = () => exportCsv("poke-trak-sealed.csv", ["Item", "Quantity", "Purchase price", "Subtotal", "Sell price", "Sold total", "From", "Date", "Kind", "Remarks", "Verdict / notes"],
     DATA.sealed.map((e) => [e.product, e.qty, n(e.unit_cost).toFixed(2), (n(e.qty) * n(e.unit_cost)).toFixed(2), hasVal(e.sell_price) ? n(e.sell_price).toFixed(2) : "",
       hasVal(e.sell_price) ? (n(e.qty) * n(e.sell_price)).toFixed(2) : "", e.source, e.bought_on || "", e.ptype, e.remarks, e.notes]));
   $("fq").oninput = (ev) => { sealedFilter.q = ev.target.value; const pos = ev.target.selectionStart; renderSealed(); $("fq").focus(); $("fq").setSelectionRange(pos, pos); };
   bindRowButtons(DATA.sealed, sealedForm, "poke_delete_sealed", (id) => { DATA.sealed = DATA.sealed.filter((r) => r.id !== id); renderSealed(); });
+}
+// "How much did I pay?" summary for the top of the Sealed tab.
+function paidCard() {
+  const all = DATA.sealed;
+  const sum = (list, f) => list.reduce((a, e) => a + f(e), 0);
+  const hold = all.filter((e) => !hasVal(e.sell_price)), sold = all.filter((e) => hasVal(e.sell_price));
+  const paid = sum(all, (e) => n(e.qty) * n(e.unit_cost)), holdPaid = sum(hold, (e) => n(e.qty) * n(e.unit_cost));
+  const soldPaid = sum(sold, (e) => n(e.qty) * n(e.unit_cost)), soldFor = sum(sold, (e) => n(e.qty) * n(e.sell_price));
+  const units = (l) => sum(l, (e) => n(e.qty));
+  return `<div class="card paid">
+    <div class="lbl">You paid</div>
+    <div class="big num">${money(paid)}</div>
+    <div class="muted">for ${units(all)} unit${units(all) === 1 ? "" : "s"} across ${all.length} purchase${all.length === 1 ? "" : "s"}</div>
+    <div class="paidsplit">
+      <div><span class="muted">Still holding</span><b class="num">${money(holdPaid)}</b><span class="muted">${units(hold)} unit${units(hold) === 1 ? "" : "s"}</span></div>
+      <div><span class="muted">Sold</span><b class="num">${sold.length ? money(soldFor) : "—"}</b><span class="muted">${sold.length ? `paid ${money(soldPaid)} <span class="amt ${plCls(soldFor - soldPaid)}">${signed(soldFor - soldPaid)}</span>` : "nothing sold yet"}</span></div>
+    </div>
+    ${hold.length ? `<div class="askrow"><button type="button" id="askclaude">Open in Claude</button><button type="button" class="ghost" id="copyprompt" aria-label="Copy prompt">Copy</button></div>
+      <p class="hint">Asks Claude to price what you're still holding from PriceCharting, in S$.</p>` : ""}
+  </div>`;
+}
+// Groups the sealed items you still hold (same item + kind together) into one question for Claude.
+function pricePrompt() {
+  const groups = new Map();
+  for (const e of DATA.sealed.filter((x) => !hasVal(x.sell_price))) {
+    const key = (e.product.trim() + "|" + (e.ptype || "").trim()).toLowerCase();
+    const g = groups.get(key) || { item: e.product.trim(), kind: (e.ptype || "").trim(), qty: 0, paid: 0, notes: new Set() };
+    g.qty += n(e.qty); g.paid += n(e.qty) * n(e.unit_cost);
+    if (e.remarks && /jap|japan|jp|chinese|cn|korean|kr/i.test(e.remarks)) g.notes.add(e.remarks.trim());
+    groups.set(key, g);
+  }
+  const list = [...groups.values()].sort((a, b) => b.paid - a.paid);
+  const total = list.reduce((a, g) => a + g.paid, 0);
+  const lines = list.map((g, i) => `${i + 1}. ${g.item}${g.kind ? " — " + g.kind : ""} × ${g.qty} (I paid S$${(g.paid / g.qty).toFixed(2)} each, S$${g.paid.toFixed(2)} total)${g.notes.size ? " [" + [...g.notes].join("; ") + "]" : ""}`);
+  return `I collect Pokémon TCG and I'm holding these sealed products. Please estimate what they're worth now using PriceCharting (pricecharting.com) prices, converted to Singapore dollars.
+
+${lines.join("\n")}
+
+Total I paid: S$${total.toFixed(2)} for ${list.reduce((a, g) => a + g.qty, 0)} units.
+
+Please:
+- Look up each product on PriceCharting (English unless I've marked it Japanese/Chinese) and use the current sealed / new price.
+- Convert USD to SGD at today's rate and tell me the rate you used.
+- Give me a table: Item, Kind, Qty, My price each (S$), PriceCharting price (US$), Est. value each (S$), Est. total (S$), Gain/loss vs what I paid (S$).
+- End with the total estimated value in S$ and the overall gain/loss against S$${total.toFixed(2)}.
+- If you can't find an exact match, say so and use the closest product, clearly marked.`;
 }
 function sealedRow(e) {
   const buy = n(e.qty) * n(e.unit_cost), sold = hasVal(e.sell_price), sell = n(e.qty) * n(e.sell_price);
@@ -615,7 +677,7 @@ function sealedRow(e) {
       <div class="title">${esc(e.product)}${n(e.qty) > 1 ? ` <span class="muted">×${e.qty}</span>` : ""}</div>
       <div class="meta">${[e.ptype, e.source, fmtDate(e.bought_on)].filter(Boolean).map(esc).join(" · ")}</div>
       ${e.remarks ? `<div class="meta">${esc(e.remarks)}</div>` : ""}
-      <div class="figs"><span>Bought <b class="num">${money(buy)}</b>${n(e.qty) > 1 ? ` <span class="muted">(${money(e.unit_cost)} ea)</span>` : ""}</span>
+      <div class="figs"><span>Paid <b class="num">${money(buy)}</b>${n(e.qty) > 1 ? ` <span class="muted">(${money(e.unit_cost)} ea)</span>` : ""}</span>
         ${sold ? `<span>Sold <b class="num">${money(sell)}</b>${n(e.qty) > 1 ? ` <span class="muted">(${money(e.sell_price)} ea)</span>` : ""}</span><span class="amt ${plCls(sell - buy)}">${signed(sell - buy)}</span>` : ""}</div>
       ${e.notes ? `<div class="note">${esc(e.notes)}</div>` : ""}
     </div>
