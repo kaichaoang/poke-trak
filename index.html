@@ -169,6 +169,13 @@
   .seg { display:flex; gap:6px; margin:6px 0; background:var(--bg); padding:4px; border-radius:14px; }
   .segbtn { background:transparent; color:var(--muted); border:0; flex:1; width:auto; font-weight:600; margin:0; padding:9px 6px; white-space:nowrap; font-size:15px; }
   .segbtn.on { background:var(--surface); color:var(--accent); box-shadow:var(--shadow); }
+  .lb { display:inline-block; font-size:11px; font-weight:800; letter-spacing:.04em; padding:1px 6px; border-radius:6px; background:var(--primary-soft); color:var(--accent); vertical-align:2px; margin-left:2px; }
+  .sugwrap { position:relative; }
+  .sug { position:absolute; left:0; right:0; top:calc(100% - 2px); z-index:30; background:var(--surface); border:1px solid var(--line); border-radius:12px; box-shadow:0 10px 30px rgba(0,0,0,.18); overflow:hidden; max-height:320px; overflow-y:auto; }
+  .sopt { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:11px 13px; cursor:pointer; font-size:15px; color:var(--ink); font-weight:500; }
+  .sopt + .sopt { border-top:1px solid var(--line); }
+  .sopt.on, .sopt:hover { background:var(--primary-soft); }
+  .sopt .stag { font-size:12px; color:var(--muted); white-space:nowrap; flex:none; }
   .chips { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 2px; }
   .chip { position:relative; display:inline-block; }
   .chip input { position:absolute; inset:0; width:100%; height:100%; margin:0; padding:0; opacity:0; cursor:pointer; }
@@ -256,13 +263,121 @@ const ICONS = {
 };
 const ico = (k) => `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[k] || ""}</svg>`;
 
-// Kind suggestions come from your spreadsheet; you can also type any other kind.
-const LOG_KINDS = ["Booster", "Booster Bundle", "ETB", "Pack", "Jap 10 pack", "Tin", "Knock Out Collection", "Ditto Box", "Luck Pack",
-  "NPL", "PodBreak", "Slot", "Auction", "Singles", "Accessories", "Sell", "Trade", "Grading", "Other"];
-const NOT_RIP = new Set(["singles", "sell", "trade", "grading", "other"]);       // everything else counts as packs / breaks
+// Product types: a fixed, Pokémon TCG-aware list so names stay consistent across entries.
+const TYPE_GROUPS = [
+  ["Sealed product", ["Booster Pack", "Booster Bundle", "Booster Box", "Elite Trainer Box", "Pokémon Center ETB", "Collection Box",
+    "Premium Collection", "Super-Premium Collection", "Ultra-Premium Collection", "Tin", "Mini Tin", "Blister Pack", "Build & Battle Box", "Costco Bundle"]],
+  ["Breaks & live", ["NPL Break", "Pod Break", "Break Slot", "Auction", "Luck Pack", "Mystery Box"]],
+  ["Other", ["Singles", "Grading", "Accessories", "Other"]],
+];
+const SEALED_GROUPS = [TYPE_GROUPS[0], ["Other", ["Other"]]];
+// A <select> of the grouped types. A value not in the list (older entries) is kept as an extra option so editing never loses it.
+function typeSelect(name, groups, cur) {
+  const all = groups.flatMap((g) => g[1]);
+  const extra = cur && !all.includes(cur) ? `<option value="${esc(cur)}" selected>${esc(cur)}</option>` : "";
+  return `<select name="${name}">${extra}${groups.map(([g, list]) => `<optgroup label="${esc(g)}">${opts(list, cur)}</optgroup>`).join("")}</select>`;
+}
+const NOT_RIP = new Set(["singles", "sell", "trade", "grading", "accessories", "other"]);       // everything else counts as packs / breaks
 const isRip = (k) => !NOT_RIP.has(String(k || "").toLowerCase());
 const kindIcon = (k) => { const x = String(k || "").toLowerCase(); return x === "accessories" ? "box" : x === "singles" ? "buy" : x === "sell" ? "sell" : x === "trade" ? "trade" : x === "grading" ? "grade" : x === "other" ? "other" : "rip"; };
-const SEALED_KINDS = ["ETB", "SPC", "Booster box", "Booster Bundle", "Costco bundle", "Collection box", "Tin", "Pack", "Case", "Other"];
+
+// Language is its own property: English, Japanese, Chinese.
+const LANGS = [["EN", "English"], ["JP", "Japanese"], ["CN", "Chinese"]];
+const langName = (l) => (LANGS.find((x) => x[0] === l) || LANGS[0])[1];
+const langBadge = (l) => (l && l !== "EN" ? ` <span class="lb" title="${esc(langName(l))}">${esc(l)}</span>` : "");
+const langSeg = (cur) => `<label class="f">Language</label><div class="seg" data-langseg><input type="hidden" name="lang" value="${esc(cur || "EN")}">${
+  LANGS.map(([v, l]) => `<button type="button" class="segbtn${(cur || "EN") === v ? " on" : ""}" data-v="${v}">${l}</button>`).join("")}</div>`;
+function bindLang(m) {
+  const seg = m.querySelector("[data-langseg]"), hid = field(m, "lang");
+  const set = (v) => { hid.value = v; seg.querySelectorAll(".segbtn").forEach((b) => b.classList.toggle("on", b.dataset.v === v)); };
+  seg.querySelectorAll(".segbtn").forEach((b) => (b.onclick = () => { m.dataset.langTouched = "1"; set(b.dataset.v); }));
+  return set;
+}
+
+// Set names for the Item suggestions. jp: Japanese-only sets (picking one switches language to Japanese).
+const SETS = [
+  // Mega Evolution era / 2025-26
+  "Mega Evolution", "Phantasmal Flames", "Ascended Heroes", "30th Anniversary",
+  // Scarlet & Violet
+  "Black Bolt", "White Flare", "Destined Rivals", "Journey Together", "Prismatic Evolutions", "Surging Sparks", "Stellar Crown", "Shrouded Fable",
+  "Twilight Masquerade", "Temporal Forces", "Paldean Fates", "Paradox Rift", "151", "Obsidian Flames", "Paldea Evolved", "Scarlet & Violet",
+  // Sword & Shield
+  "Crown Zenith", "Silver Tempest", "Lost Origin", "Pokémon GO", "Astral Radiance", "Brilliant Stars", "Fusion Strike", "Celebrations",
+  "Evolving Skies", "Chilling Reign", "Battle Styles", "Shining Fates", "Vivid Voltage", "Champion's Path", "Darkness Ablaze", "Rebel Clash", "Sword & Shield",
+  // Older favourites
+  "Hidden Fates", "Cosmic Eclipse", "Unbroken Bonds", "Team Up", "Evolutions", "Base Set",
+].map((n) => ({ n })).concat([
+  "Mega Brave", "Mega Symphonia", "Inferno X", "Mega Dream ex", "Terastal Festival ex", "Battle Partners", "Heat Wave Arena", "Glory of Team Rocket",
+  "Supercharged Breaker", "Paradise Dragona", "Stellar Miracle", "Night Wanderer", "Mask of Change", "Crimson Haze", "Cyber Judge", "Wild Force",
+  "Shiny Treasure ex", "Raging Surf", "Ruler of the Black Flame", "Ancient Roar", "Future Flash", "Clay Burst", "Snow Hazard", "Triplet Beat",
+  "VSTAR Universe", "VMAX Climax", "Shiny Star V", "Eevee Heroes", "Blue Sky Stream", "Skyscraping Perfection", "Tag Team GX All Stars",
+].map((n) => ({ n, jp: true })));
+const fold = (t) => String(t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+// Names you've used before (most used first), with the language you last used them in.
+function usedNames() {
+  const m = new Map();
+  const add = (name, lang, date) => {
+    const n0 = String(name || "").trim(); if (!n0) return;
+    const k = fold(n0), u = m.get(k) || { n: n0, count: 0, lang: lang || "EN", date: "" };
+    u.count++; if ((date || "") >= u.date) { u.date = date || ""; u.lang = lang || "EN"; u.n = n0; }
+    m.set(k, u);
+  };
+  DATA.log.forEach((r) => add(r.item, r.lang, r.happened_on));
+  DATA.sealed.forEach((r) => add(r.product, r.lang, r.bought_on));
+  return [...m.values()].sort((a, b) => b.count - a.count || b.date.localeCompare(a.date));
+}
+function suggestFor(q) {
+  const used = usedNames(), seen = new Set(used.map((u) => fold(u.n)));
+  const pool = used.map((u) => ({ n: u.n, used: u.count, lang: u.lang })).concat(SETS.filter((x) => !seen.has(fold(x.n))));
+  const t = fold(q).trim();
+  if (!t) return pool.filter((x) => x.used).slice(0, 8);
+  const toks = t.split(/\s+/);
+  const scored = [];
+  for (const x of pool) {
+    const f = fold(x.n);
+    if (!toks.every((k) => f.includes(k))) continue;
+    const tier = f.startsWith(t) ? 0 : f.split(/[\s&\-]+/).some((w) => w.startsWith(toks[0])) ? 1 : 2;
+    scored.push({ x, s: tier * 2 + (x.used ? 0 : 1) });
+  }
+  return scored.sort((a, b) => a.s - b.s).slice(0, 8).map((o) => o.x);
+}
+// Debounced type-ahead on an input. onPick(item) runs after the value is filled in.
+function attachSuggest(input, onPick) {
+  const wrap = document.createElement("div"); wrap.className = "sugwrap";
+  input.parentNode.insertBefore(wrap, input); wrap.appendChild(input);
+  const box = document.createElement("div"); box.className = "sug"; box.hidden = true; box.setAttribute("role", "listbox"); wrap.appendChild(box);
+  input.setAttribute("autocomplete", "off");
+  let items = [], idx = -1, timer = 0;
+  const close = () => { box.hidden = true; idx = -1; };
+  const hl = () => box.querySelectorAll(".sopt").forEach((el, i) => el.classList.toggle("on", i === idx));
+  const pick = (i) => { const x = items[i]; if (!x) return; input.value = x.n; close(); onPick && onPick(x); };
+  const show = () => {
+    items = suggestFor(input.value);
+    if (!items.length || (items.length === 1 && fold(items[0].n) === fold(input.value))) { close(); return; }
+    box.innerHTML = items.map((x, i) => `<div class="sopt" role="option" data-i="${i}"><span>${esc(x.n)}</span><span class="stag">${
+      x.used ? `${x.lang && x.lang !== "EN" ? esc(x.lang) + " · " : ""}used ${x.used}×` : x.jp ? "JP set" : "set"}</span></div>`).join("");
+    box.hidden = false; idx = -1;
+    box.querySelectorAll(".sopt").forEach((el) => {
+      el.onmousedown = (ev) => ev.preventDefault();          // keep focus in the input
+      el.onclick = () => pick(+el.dataset.i);
+    });
+  };
+  input.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(show, 150); });
+  input.addEventListener("focus", () => { clearTimeout(timer); timer = setTimeout(show, 0); });
+  input.addEventListener("blur", () => setTimeout(close, 120));
+  input.addEventListener("keydown", (ev) => {
+    if (box.hidden) return;
+    if (ev.key === "ArrowDown") { idx = Math.min(items.length - 1, idx + 1); hl(); ev.preventDefault(); }
+    else if (ev.key === "ArrowUp") { idx = Math.max(-1, idx - 1); hl(); ev.preventDefault(); }
+    else if (ev.key === "Enter" && idx >= 0) { pick(idx); ev.preventDefault(); }
+    else if (ev.key === "Escape") close();
+  });
+}
+// When you pick a suggestion, follow its language unless you've already chosen one.
+const langFromPick = (m, setLang) => (x) => {
+  if (m.dataset.langTouched) return;
+  if (x.used && x.lang) setLang(x.lang); else if (x.jp) setLang("JP");
+};
 
 const friendly = (msg) => /could not find the function|schema cache|permission denied for/i.test(msg || "")
   ? `The database hasn't been set up yet. Run schema.sql in Supabase, then refresh. (${msg})` : (msg || "Something went wrong");
@@ -450,7 +565,6 @@ const opts = (list, cur) => list.map((o) => { const [v, l] = Array.isArray(o) ? 
 const field = (m, name) => m.querySelector(`[name="${name}"]`);
 const optVal = (m, name) => { const v = field(m, name).value.trim(); return v === "" ? null : Number(v); };
 const numVal = (m, name) => { const v = field(m, name).value.trim(); return v === "" ? 0 : Number(v); };
-const kindList = (base, used) => [...new Set([...base, ...used.filter(Boolean)])];
 const byDate = (k) => (a, b) => (b[k] || "").localeCompare(a[k] || "") || (b.created_at || "").localeCompare(a.created_at || "");
 function bindRowButtons(list, form, delFn, afterDel) {
   app.querySelectorAll("[data-edit]").forEach((b) => (b.onclick = () => form(list.find((r) => r.id === b.dataset.edit), b.closest(".ent"))));
@@ -465,19 +579,18 @@ const formBtns = (e) => `<div class="formbtns"><button type="button" data-save>$
 const editing = () => !!app.querySelector(".inlineform");
 
 // ------------------------------------------------------------------ Ripped tab: what you spend on packs, breaks and services
-const logFilter = { q: "", kind: "" };
+const logFilter = { q: "", kind: "", lang: "" };
 function logForm(e, slot) {
   if (editing()) { toast("Finish or cancel the open form first."); return; }
-  const x = e || { kind: "Booster", happened_on: today(), qty: 1 };
-  const kinds = kindList(LOG_KINDS, DATA.log.map((r) => r.kind));
+  const x = e || { kind: "Booster Pack", happened_on: today(), qty: 1, lang: "EN" };
   openInline(slot || $("formslot"), `
     <div class="ftitle">${e ? "Edit entry" : "New entry"}</div>
-    <label class="f">Item<input name="item" value="${esc(x.item)}" maxlength="200" placeholder="e.g. 30th Anniversary"></label>
+    <label class="f">Set / item<input name="item" value="${esc(x.item)}" maxlength="200" placeholder="Start typing, e.g. 30th"></label>
+    ${langSeg(x.lang)}
     <div class="grid2">
-      <label class="f">Kind<input name="kind" list="logkinds" value="${esc(x.kind)}" maxlength="40" placeholder="Booster, NPL…"></label>
+      <label class="f">Type${typeSelect("kind", TYPE_GROUPS, x.kind)}</label>
       <label class="f">Date<input name="happened_on" type="date" value="${esc(x.happened_on || "")}"></label>
     </div>
-    <datalist id="logkinds">${kinds.map((k) => `<option value="${esc(k)}">`).join("")}</datalist>
     <div class="grid3">
       <label class="f">Qty<input name="qty" type="number" min="1" step="1" inputmode="numeric" value="${esc(x.qty)}"></label>
       <label class="f">Price (S$)<input name="price" type="number" step="0.01" min="0" inputmode="decimal" value="${e ? esc(n(x.price)) : ""}" placeholder="each"></label>
@@ -490,10 +603,12 @@ function logForm(e, slot) {
   `, (m) => {
     const upd = () => { const q = Math.max(1, parseInt(field(m, "qty").value, 10) || 1); field(m, "subtotal").value = money(Math.round(q * numVal(m, "price") * 100) / 100); };
     ["qty", "price"].forEach((k) => (field(m, k).oninput = upd)); upd();
+    if (e) m.dataset.langTouched = "1";
+    attachSuggest(field(m, "item"), langFromPick(m, bindLang(m)));
     m.querySelector("[data-cancel]").onclick = () => renderLog();
     m.querySelector("[data-save]").onclick = async (ev) => {
       const row = {
-        id: e ? e.id : "", item: field(m, "item").value.trim(), kind: field(m, "kind").value.trim() || "Other", happened_on: field(m, "happened_on").value,
+        id: e ? e.id : "", item: field(m, "item").value.trim(), kind: field(m, "kind").value || "Other", lang: field(m, "lang").value, happened_on: field(m, "happened_on").value,
         qty: Math.max(1, parseInt(field(m, "qty").value, 10) || 1), price: numVal(m, "price"), source: field(m, "source").value,
         remarks: field(m, "remarks").value, notes: field(m, "notes").value, status: "holding", value: null, sold_for: 0,
       };
@@ -512,31 +627,33 @@ function logForm(e, slot) {
 function renderLog() {
   const q = logFilter.q.toLowerCase();
   const kinds = [...new Set(DATA.log.map((e) => e.kind))].sort();
-  const rows = DATA.log.filter((e) => (!logFilter.kind || e.kind === logFilter.kind)
-    && (!q || [e.item, e.kind, e.source, e.remarks, e.notes].join(" ").toLowerCase().includes(q)));
+  const rows = DATA.log.filter((e) => (!logFilter.kind || e.kind === logFilter.kind) && (!logFilter.lang || (e.lang || "EN") === logFilter.lang)
+    && (!q || [e.item, e.kind, langName(e.lang), e.source, e.remarks, e.notes].join(" ").toLowerCase().includes(q)));
   const total = rows.reduce((a, e) => a + n(e.cost), 0);
   app.innerHTML = `
     <div class="pagehead"><h2 class="page">Ripped</h2>
       <div class="btns" style="display:flex;gap:6px"><button class="ghost" id="csv" title="Export CSV" aria-label="Export CSV">${ico("download")}</button><button id="add">＋ Add</button></div></div>
-    <div class="filters f2">
+    <div class="filters">
       <input class="q" id="fq" type="search" placeholder="Search item, from, remarks, notes…" value="${esc(logFilter.q)}">
-      <select id="fk"><option value="">All kinds</option>${opts(kinds, logFilter.kind)}</select>
+      <select id="fk"><option value="">All types</option>${opts(kinds, logFilter.kind)}</select>
+      <select id="fl"><option value="">All languages</option>${opts(LANGS, logFilter.lang)}</select>
     </div>
     <div class="totals"><span>${rows.length} entr${rows.length === 1 ? "y" : "ies"}</span><span>Spent <b>${money(total)}</b></span></div>
     <div id="formslot"></div>
     <div id="list">${rows.length ? rows.map(logRow).join("") : `<div class="card empty">${DATA.log.length ? "No entries match." : "No entries yet. Tap ＋ Add."}</div>`}</div>`;
   $("add").onclick = () => logForm();
-  $("csv").onclick = () => exportCsv("poke-trak-ripped.csv", ["Item", "Quantity", "Price", "Subtotal", "From", "Date", "Kind", "Remarks", "Verdict / notes"],
-    DATA.log.map((e) => [e.item, e.qty, n(e.price).toFixed(2), n(e.cost).toFixed(2), e.source, e.happened_on || "", e.kind, e.remarks, e.notes]));
+  $("csv").onclick = () => exportCsv("poke-trak-ripped.csv", ["Item", "Language", "Quantity", "Price", "Subtotal", "From", "Date", "Type", "Remarks", "Verdict / notes"],
+    DATA.log.map((e) => [e.item, langName(e.lang), e.qty, n(e.price).toFixed(2), n(e.cost).toFixed(2), e.source, e.happened_on || "", e.kind, e.remarks, e.notes]));
   $("fq").oninput = (ev) => { logFilter.q = ev.target.value; const pos = ev.target.selectionStart; renderLog(); $("fq").focus(); $("fq").setSelectionRange(pos, pos); };
   $("fk").onchange = (ev) => { logFilter.kind = ev.target.value; renderLog(); };
+  $("fl").onchange = (ev) => { logFilter.lang = ev.target.value; renderLog(); };
   bindRowButtons(DATA.log, logForm, "poke_delete_log", (id) => { DATA.log = DATA.log.filter((r) => r.id !== id); renderLog(); });
 }
 function logRow(e) {
   return `<div class="card ent">
     <span class="kb" title="${esc(e.kind)}">${ico(kindIcon(e.kind))}</span>
     <div class="body">
-      <div class="title">${esc(e.item)}${n(e.qty) > 1 ? ` <span class="muted">×${e.qty}</span>` : ""}</div>
+      <div class="title">${esc(e.item)}${langBadge(e.lang)}${n(e.qty) > 1 ? ` <span class="muted">×${e.qty}</span>` : ""}</div>
       <div class="meta">${[e.kind, e.source, fmtDate(e.happened_on)].filter(Boolean).map(esc).join(" · ")}</div>
       ${e.remarks ? `<div class="meta">${esc(e.remarks)}</div>` : ""}
       <div class="figs"><span><b class="num">${money(e.cost)}</b>${n(e.qty) > 1 ? ` <span class="muted">(${money(e.price)} ea)</span>` : ""}</span></div>
@@ -550,16 +667,15 @@ function logRow(e) {
 const sealedFilter = { q: "" };
 function sealedForm(e, slot) {
   if (editing()) { toast("Finish or cancel the open form first."); return; }
-  const x = e || { bought_on: today(), qty: 1, ptype: "ETB" };
-  const kinds = kindList(SEALED_KINDS, DATA.sealed.map((r) => r.ptype));
+  const x = e || { bought_on: today(), qty: 1, ptype: "Elite Trainer Box", lang: "EN" };
   openInline(slot || $("formslot"), `
     <div class="ftitle">${e ? "Edit sealed product" : "New sealed product"}</div>
-    <label class="f">Item<input name="product" value="${esc(x.product)}" maxlength="200" placeholder="e.g. Prismatic Evol"></label>
+    <label class="f">Set / item<input name="product" value="${esc(x.product)}" maxlength="200" placeholder="Start typing, e.g. Prismatic"></label>
+    ${langSeg(x.lang)}
     <div class="grid2">
-      <label class="f">Kind<input name="ptype" list="sealkinds" value="${esc(x.ptype)}" maxlength="40" placeholder="ETB, SPC…"></label>
+      <label class="f">Type${typeSelect("ptype", SEALED_GROUPS, x.ptype)}</label>
       <label class="f">Date<input name="bought_on" type="date" value="${esc(x.bought_on || "")}"></label>
     </div>
-    <datalist id="sealkinds">${kinds.map((k) => `<option value="${esc(k)}">`).join("")}</datalist>
     <div class="grid3">
       <label class="f">Qty<input name="qty" type="number" min="1" step="1" inputmode="numeric" value="${esc(x.qty)}"></label>
       <label class="f">Purchase price<input name="unit_cost" type="number" step="0.01" min="0" inputmode="decimal" value="${e ? esc(n(x.unit_cost)) : ""}" placeholder="each"></label>
@@ -577,10 +693,12 @@ function sealedForm(e, slot) {
         : ` · sold for <b>${money(q * sp)}</b> <span class="amt ${plCls(q * sp - buy)}">${signed(q * sp - buy)}</span>`);
     };
     ["qty", "unit_cost", "sell_price"].forEach((k) => (field(m, k).oninput = upd)); upd();
+    if (e) m.dataset.langTouched = "1";
+    attachSuggest(field(m, "product"), langFromPick(m, bindLang(m)));
     m.querySelector("[data-cancel]").onclick = () => renderSealed();
     m.querySelector("[data-save]").onclick = async (ev) => {
       const row = {
-        id: e ? e.id : "", product: field(m, "product").value.trim(), ptype: field(m, "ptype").value.trim() || "Other", bought_on: field(m, "bought_on").value,
+        id: e ? e.id : "", product: field(m, "product").value.trim(), ptype: field(m, "ptype").value || "Other", lang: field(m, "lang").value, bought_on: field(m, "bought_on").value,
         qty: Math.max(1, parseInt(field(m, "qty").value, 10) || 1), unit_cost: numVal(m, "unit_cost"), sell_price: optVal(m, "sell_price"),
         source: field(m, "source").value, remarks: field(m, "remarks").value, notes: field(m, "notes").value,
       };
@@ -598,7 +716,7 @@ function sealedForm(e, slot) {
 }
 function renderSealed() {
   const q = sealedFilter.q.toLowerCase();
-  const rows = DATA.sealed.filter((e) => !q || [e.product, e.ptype, e.source, e.remarks, e.notes].join(" ").toLowerCase().includes(q));
+  const rows = DATA.sealed.filter((e) => !q || [e.product, e.ptype, langName(e.lang), e.source, e.remarks, e.notes].join(" ").toLowerCase().includes(q));
   const t = rows.reduce((a, e) => { const c = n(e.qty) * n(e.unit_cost); a.units += n(e.qty); a.cost += c;
     if (hasVal(e.sell_price)) { a.sold += n(e.qty) * n(e.sell_price); a.soldCost += c; } return a; }, { units: 0, cost: 0, sold: 0, soldCost: 0 });
   app.innerHTML = `
@@ -617,8 +735,8 @@ function renderSealed() {
       catch { toast("Couldn't copy here. Use Open in Claude instead."); }
     };
   }
-  $("csv").onclick = () => exportCsv("poke-trak-sealed.csv", ["Item", "Quantity", "Purchase price", "Subtotal", "Sell price", "Sold total", "From", "Date", "Kind", "Remarks", "Verdict / notes"],
-    DATA.sealed.map((e) => [e.product, e.qty, n(e.unit_cost).toFixed(2), (n(e.qty) * n(e.unit_cost)).toFixed(2), hasVal(e.sell_price) ? n(e.sell_price).toFixed(2) : "",
+  $("csv").onclick = () => exportCsv("poke-trak-sealed.csv", ["Item", "Language", "Quantity", "Purchase price", "Subtotal", "Sell price", "Sold total", "From", "Date", "Type", "Remarks", "Verdict / notes"],
+    DATA.sealed.map((e) => [e.product, langName(e.lang), e.qty, n(e.unit_cost).toFixed(2), (n(e.qty) * n(e.unit_cost)).toFixed(2), hasVal(e.sell_price) ? n(e.sell_price).toFixed(2) : "",
       hasVal(e.sell_price) ? (n(e.qty) * n(e.sell_price)).toFixed(2) : "", e.source, e.bought_on || "", e.ptype, e.remarks, e.notes]));
   $("fq").oninput = (ev) => { sealedFilter.q = ev.target.value; const pos = ev.target.selectionStart; renderSealed(); $("fq").focus(); $("fq").setSelectionRange(pos, pos); };
   bindRowButtons(DATA.sealed, sealedForm, "poke_delete_sealed", (id) => { DATA.sealed = DATA.sealed.filter((r) => r.id !== id); renderSealed(); });
@@ -647,15 +765,14 @@ function paidCard() {
 function pricePrompt() {
   const groups = new Map();
   for (const e of DATA.sealed.filter((x) => !hasVal(x.sell_price))) {
-    const key = (e.product.trim() + "|" + (e.ptype || "").trim()).toLowerCase();
-    const g = groups.get(key) || { item: e.product.trim(), kind: (e.ptype || "").trim(), qty: 0, paid: 0, notes: new Set() };
+    const lang = e.lang || "EN", key = (e.product.trim() + "|" + (e.ptype || "").trim() + "|" + lang).toLowerCase();
+    const g = groups.get(key) || { item: e.product.trim(), kind: (e.ptype || "").trim(), lang, qty: 0, paid: 0 };
     g.qty += n(e.qty); g.paid += n(e.qty) * n(e.unit_cost);
-    if (e.remarks && /jap|japan|jp|chinese|cn|korean|kr/i.test(e.remarks)) g.notes.add(e.remarks.trim());
     groups.set(key, g);
   }
   const list = [...groups.values()].sort((a, b) => b.paid - a.paid);
   const total = list.reduce((a, g) => a + g.paid, 0);
-  const lines = list.map((g, i) => `${i + 1}. ${g.item}${g.kind ? " — " + g.kind : ""} × ${g.qty} (I paid S$${(g.paid / g.qty).toFixed(2)} each, S$${g.paid.toFixed(2)} total)${g.notes.size ? " [" + [...g.notes].join("; ") + "]" : ""}`);
+  const lines = list.map((g, i) => `${i + 1}. ${g.item}${g.lang !== "EN" ? " (" + langName(g.lang) + ")" : ""}${g.kind ? " — " + g.kind : ""} × ${g.qty} (I paid S$${(g.paid / g.qty).toFixed(2)} each, S$${g.paid.toFixed(2)} total)`);
   return `I collect Pokémon TCG and I'm holding these sealed products. Please estimate what they're worth now using PriceCharting (pricecharting.com) prices, converted to Singapore dollars.
 
 ${lines.join("\n")}
@@ -663,7 +780,7 @@ ${lines.join("\n")}
 Total I paid: S$${total.toFixed(2)} for ${list.reduce((a, g) => a + g.qty, 0)} units.
 
 Please:
-- Look up each product on PriceCharting (English unless I've marked it Japanese/Chinese) and use the current sealed / new price.
+- Look up each product on PriceCharting (English unless marked Japanese or Chinese — use the matching language version) and use the current sealed / new price.
 - Convert USD to SGD at today's rate and tell me the rate you used.
 - Give me a table: Item, Kind, Qty, My price each (S$), PriceCharting price (US$), Est. value each (S$), Est. total (S$), Gain/loss vs what I paid (S$).
 - End with the total estimated value in S$ and the overall gain/loss against S$${total.toFixed(2)}.
@@ -674,7 +791,7 @@ function sealedRow(e) {
   return `<div class="card ent">
     <span class="kb">${ico("box")}</span>
     <div class="body">
-      <div class="title">${esc(e.product)}${n(e.qty) > 1 ? ` <span class="muted">×${e.qty}</span>` : ""}</div>
+      <div class="title">${esc(e.product)}${langBadge(e.lang)}${n(e.qty) > 1 ? ` <span class="muted">×${e.qty}</span>` : ""}</div>
       <div class="meta">${[e.ptype, e.source, fmtDate(e.bought_on)].filter(Boolean).map(esc).join(" · ")}</div>
       ${e.remarks ? `<div class="meta">${esc(e.remarks)}</div>` : ""}
       <div class="figs"><span>Paid <b class="num">${money(buy)}</b>${n(e.qty) > 1 ? ` <span class="muted">(${money(e.unit_cost)} ea)</span>` : ""}</span>

@@ -243,3 +243,66 @@ begin
   end if;
   return to_jsonb(r) - 'user_id';
 end $$;
+
+-- ---------------------------------------------------------------- v4: language (EN / JP / CN) on every entry
+alter table poke_log add column if not exists lang text not null default 'EN';
+alter table poke_sealed alter column lang set default 'EN';
+
+create or replace function poke_lang(p text) returns text language sql immutable as
+$$ select case upper(coalesce(p, '')) when 'JP' then 'JP' when 'CN' then 'CN' else 'EN' end $$;
+
+create or replace function poke_save_log(p_token text, p_row jsonb) returns jsonb
+language plpgsql security definer set search_path = public, extensions, pg_temp as $$
+declare uid uuid := auth_user(p_token); r poke_log; rid uuid := nullif(p_row->>'id', '')::uuid;
+  nm text := btrim(coalesce(p_row->>'item', ''));
+  k text := btrim(coalesce(p_row->>'kind', ''));
+  q int := greatest(1, coalesce(nullif(p_row->>'qty','')::int, 1));
+  pr numeric := coalesce(nullif(p_row->>'price','')::numeric, 0);
+  d date := nullif(p_row->>'happened_on','')::date;
+  lg text := poke_lang(p_row->>'lang');
+begin
+  if nm = '' then raise exception 'Enter the set / item'; end if;
+  if k = '' then k := 'Other'; end if;
+  if pr < 0 then raise exception 'Price must be 0 or more'; end if;
+  if rid is null then
+    insert into poke_log(user_id, happened_on, kind, item, lang, qty, price, cost, value, sold_for, status, source, remarks, notes)
+    values (uid, d, left(k, 40), left(nm, 200), lg, q, pr, round(q * pr, 2), null, 0, 'holding',
+            left(btrim(coalesce(p_row->>'source','')), 120), left(coalesce(p_row->>'remarks',''), 1000), left(coalesce(p_row->>'notes',''), 2000))
+    returning * into r;
+  else
+    update poke_log set happened_on = d, kind = left(k, 40), item = left(nm, 200), lang = lg, qty = q, price = pr, cost = round(q * pr, 2),
+      source = left(btrim(coalesce(p_row->>'source','')), 120), remarks = left(coalesce(p_row->>'remarks',''), 1000), notes = left(coalesce(p_row->>'notes',''), 2000)
+    where id = rid and user_id = uid returning * into r;
+    if r.id is null then raise exception 'Entry not found'; end if;
+  end if;
+  return to_jsonb(r) - 'user_id';
+end $$;
+
+create or replace function poke_save_sealed(p_token text, p_row jsonb) returns jsonb
+language plpgsql security definer set search_path = public, extensions, pg_temp as $$
+declare uid uuid := auth_user(p_token); r poke_sealed; rid uuid := nullif(p_row->>'id', '')::uuid;
+  nm text := btrim(coalesce(p_row->>'product', ''));
+  k text := btrim(coalesce(p_row->>'ptype', ''));
+  q int := greatest(1, coalesce(nullif(p_row->>'qty','')::int, 1));
+  pr numeric := coalesce(nullif(p_row->>'unit_cost','')::numeric, 0);
+  sp numeric := nullif(btrim(coalesce(p_row->>'sell_price','')), '')::numeric;
+  d date := nullif(p_row->>'bought_on','')::date;
+  lg text := poke_lang(p_row->>'lang');
+begin
+  if nm = '' then raise exception 'Enter the set / item'; end if;
+  if k = '' then k := 'Other'; end if;
+  if pr < 0 or coalesce(sp, 0) < 0 then raise exception 'Prices must be 0 or more'; end if;
+  if rid is null then
+    insert into poke_sealed(user_id, bought_on, product, ptype, lang, qty, unit_cost, sell_price, status, sold_for, source, remarks, notes)
+    values (uid, d, left(nm, 200), left(k, 40), lg, q, pr, sp, case when sp is null then 'holding' else 'sold' end, coalesce(round(sp * q, 2), 0),
+            left(btrim(coalesce(p_row->>'source','')), 120), left(coalesce(p_row->>'remarks',''), 1000), left(coalesce(p_row->>'notes',''), 2000))
+    returning * into r;
+  else
+    update poke_sealed set bought_on = d, product = left(nm, 200), ptype = left(k, 40), lang = lg, qty = q, unit_cost = pr, sell_price = sp,
+      status = case when sp is null then 'holding' else 'sold' end, sold_for = coalesce(round(sp * q, 2), 0),
+      source = left(btrim(coalesce(p_row->>'source','')), 120), remarks = left(coalesce(p_row->>'remarks',''), 1000), notes = left(coalesce(p_row->>'notes',''), 2000)
+    where id = rid and user_id = uid returning * into r;
+    if r.id is null then raise exception 'Product not found'; end if;
+  end if;
+  return to_jsonb(r) - 'user_id';
+end $$;
