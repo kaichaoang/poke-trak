@@ -170,3 +170,76 @@ begin
   if res is null then raise exception 'Not found'; end if;
   return res;
 end $$;
+
+-- ------------------------------------------------------------- v3: Holdings amount + sealed sell price
+-- (These later definitions replace the earlier poke_load / poke_save_sealed above when the file is run.)
+create table if not exists poke_holdings (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references app_users(id) on delete cascade,
+  amount numeric(12,2) not null check (amount >= 0),     -- collection value you typed in
+  recorded_at timestamptz not null default now()
+);
+create index if not exists poke_holdings_user_idx on poke_holdings(user_id, recorded_at desc);
+alter table poke_holdings enable row level security;
+revoke all on poke_holdings from anon, authenticated;
+
+alter table poke_sealed add column if not exists sell_price numeric(12,2);   -- per unit; blank = still holding
+
+create or replace function poke_add_holding(p_token text, p_amount numeric) returns jsonb
+language plpgsql security definer set search_path = public, extensions, pg_temp
+as $$
+declare uid uuid := auth_user(p_token); r poke_holdings;
+begin
+  if p_amount is null or p_amount < 0 then raise exception 'Enter an amount, 0 or more'; end if;
+  insert into poke_holdings(user_id, amount) values (uid, round(p_amount, 2)) returning * into r;
+  return to_jsonb(r) - 'user_id';
+end $$;
+
+create or replace function poke_delete_holding(p_token text, p_id uuid) returns boolean
+language plpgsql security definer set search_path = public, extensions, pg_temp
+as $$
+declare uid uuid := auth_user(p_token);
+begin
+  delete from poke_holdings where id = p_id and user_id = uid;
+  return found;
+end $$;
+
+create or replace function poke_load(p_token text) returns jsonb
+language plpgsql security definer set search_path = public, extensions, pg_temp
+as $$
+declare uid uuid := auth_user(p_token);
+begin
+  return jsonb_build_object(
+    'log',      coalesce((select jsonb_agg(to_jsonb(l) - 'user_id' order by l.happened_on desc nulls last, l.created_at desc) from poke_log l where l.user_id = uid), '[]'::jsonb),
+    'sealed',   coalesce((select jsonb_agg(to_jsonb(s) - 'user_id' order by s.bought_on desc nulls last, s.created_at desc) from poke_sealed s where s.user_id = uid), '[]'::jsonb),
+    'holdings', coalesce((select jsonb_agg(to_jsonb(h) - 'user_id' order by h.recorded_at desc) from (select * from poke_holdings where user_id = uid order by recorded_at desc limit 100) h), '[]'::jsonb));
+end $$;
+
+create or replace function poke_save_sealed(p_token text, p_row jsonb) returns jsonb
+language plpgsql security definer set search_path = public, extensions, pg_temp
+as $$
+declare uid uuid := auth_user(p_token); r poke_sealed; rid uuid := nullif(p_row->>'id', '')::uuid;
+  nm text := btrim(coalesce(p_row->>'product', ''));
+  k text := btrim(coalesce(p_row->>'ptype', ''));
+  q int := greatest(1, coalesce(nullif(p_row->>'qty','')::int, 1));
+  pr numeric := coalesce(nullif(p_row->>'unit_cost','')::numeric, 0);
+  sp numeric := nullif(btrim(coalesce(p_row->>'sell_price','')), '')::numeric;
+  d date := nullif(p_row->>'bought_on','')::date;
+begin
+  if nm = '' then raise exception 'Enter the item'; end if;
+  if k = '' then k := 'Other'; end if;
+  if pr < 0 or coalesce(sp, 0) < 0 then raise exception 'Amounts must be 0 or more'; end if;
+  if rid is null then
+    insert into poke_sealed(user_id, bought_on, product, ptype, qty, unit_cost, sell_price, status, sold_for, source, remarks, notes)
+    values (uid, d, left(nm, 200), left(k, 40), q, pr, sp, case when sp is null then 'holding' else 'sold' end, coalesce(round(sp * q, 2), 0),
+            left(btrim(coalesce(p_row->>'source','')), 120), left(coalesce(p_row->>'remarks',''), 1000), left(coalesce(p_row->>'notes',''), 2000))
+    returning * into r;
+  else
+    update poke_sealed set bought_on = d, product = left(nm, 200), ptype = left(k, 40), qty = q, unit_cost = pr, sell_price = sp,
+      status = case when sp is null then 'holding' else 'sold' end, sold_for = coalesce(round(sp * q, 2), 0),
+      source = left(btrim(coalesce(p_row->>'source','')), 120), remarks = left(coalesce(p_row->>'remarks',''), 1000), notes = left(coalesce(p_row->>'notes',''), 2000)
+    where id = rid and user_id = uid returning * into r;
+    if r.id is null then raise exception 'Product not found'; end if;
+  end if;
+  return to_jsonb(r) - 'user_id';
+end $$;
