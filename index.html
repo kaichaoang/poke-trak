@@ -159,6 +159,13 @@
   .paidsplit > div { display:flex; flex-direction:column; gap:2px; background:var(--bg); border-radius:12px; padding:10px 12px; min-width:0; }
   .paidsplit b { font-size:18px; }
   .paidsplit .muted { font-size:13px; }
+  .ent .figs .muted { white-space:nowrap; }
+  .estline { margin-top:12px; padding:10px 12px; border-radius:12px; background:var(--bg); display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px 10px; align-items:baseline; }
+  .estline b { font-size:18px; }
+  .estprev { margin:8px 0 0; padding:0; list-style:none; font-size:14px; }
+  .estprev li { display:flex; justify-content:space-between; gap:10px; padding:6px 0; border-top:1px solid var(--line); }
+  .estprev li.miss { color:var(--muted); }
+  textarea.paste { min-height:120px; font-size:16px; }
   .askrow { display:flex; gap:8px; margin-top:12px; }
   .askrow button { margin:0; height:44px; white-space:nowrap; display:inline-flex; align-items:center; justify-content:center; gap:8px; }
   .askrow button:first-child { flex:2; } .askrow button.ghost { flex:1; font-size:15px; }
@@ -489,12 +496,12 @@ function renderAuth(notice) {
 // ------------------------------------------------------------------ maths
 const hasVal = (v) => v !== null && v !== undefined && v !== "";
 function summary(d) {
-  const s = { ripSpent: 0, ripCount: 0, sealedHoldCost: 0, sealedHoldUnits: 0, sealedSoldCost: 0, sealedSoldFor: 0, sealedSoldUnits: 0 };
+  const s = { ripSpent: 0, ripCount: 0, sealedHoldCost: 0, sealedHoldUnits: 0, sealedHoldEst: 0, sealedEstUnits: 0, sealedSoldCost: 0, sealedSoldFor: 0, sealedSoldUnits: 0 };
   for (const e of d.log) { s.ripSpent += n(e.cost); s.ripCount++; }
   for (const e of d.sealed) {
     const cost = n(e.qty) * n(e.unit_cost);
     if (hasVal(e.sell_price)) { s.sealedSoldCost += cost; s.sealedSoldFor += n(e.qty) * n(e.sell_price); s.sealedSoldUnits += n(e.qty); }
-    else { s.sealedHoldCost += cost; s.sealedHoldUnits += n(e.qty); }
+    else { s.sealedHoldCost += cost; s.sealedHoldUnits += n(e.qty); s.sealedHoldEst += hasVal(e.est_price) ? n(e.qty) * n(e.est_price) : cost; if (hasVal(e.est_price)) s.sealedEstUnits += n(e.qty); }
   }
   s.sealedProfit = s.sealedSoldFor - s.sealedSoldCost;
   s.latest = d.holdings[0] || null;
@@ -524,8 +531,9 @@ function renderAssets() {
         <div class="s">${s.ripCount} entr${s.ripCount === 1 ? "y" : "ies"}</div></div>
       <div class="tile"><div class="lbl">Value vs ripping spend</div><div class="v">${net !== null ? signed(net) : "—"}</div>
         <div class="s">${net !== null ? `collection is ${pct(s.value, s.ripSpent)} of spend` : "add a value above"}</div></div>
-      <div class="tile"><div class="lbl">Sealed holding</div><div class="v">${money(s.sealedHoldCost)}</div>
-        <div class="s">${s.sealedHoldUnits} unit${s.sealedHoldUnits === 1 ? "" : "s"} at purchase price</div></div>
+      <div class="tile"><div class="lbl">Sealed holding</div><div class="v">${money(s.sealedEstUnits ? s.sealedHoldEst : s.sealedHoldCost)}</div>
+        <div class="s">${s.sealedEstUnits ? `est. now · paid ${money(s.sealedHoldCost)} <span class="amt ${plCls(s.sealedHoldEst - s.sealedHoldCost)}">${signed(s.sealedHoldEst - s.sealedHoldCost)}</span>`
+          : `${s.sealedHoldUnits} unit${s.sealedHoldUnits === 1 ? "" : "s"} at purchase price`}</div></div>
       <div class="tile"><div class="lbl">Sealed sold</div><div class="v">${s.sealedSoldUnits ? signed(s.sealedProfit) : "—"}</div>
         <div class="s">${s.sealedSoldUnits ? `${s.sealedSoldUnits} unit${s.sealedSoldUnits === 1 ? "" : "s"} sold for ${money(s.sealedSoldFor)}` : "nothing sold yet"}</div></div>
     </div>
@@ -682,6 +690,7 @@ function sealedForm(e, slot) {
       <label class="f">Sell price<input name="sell_price" type="number" step="0.01" min="0" inputmode="decimal" value="${hasVal(x.sell_price) ? esc(n(x.sell_price)) : ""}" placeholder="each"></label>
     </div>
     <p class="hint" data-tot></p>
+    <label class="f">Est. price now (each, S$)<input name="est_price" type="number" step="0.01" min="0" inputmode="decimal" value="${hasVal(x.est_price) ? esc(n(x.est_price)) : ""}" placeholder="optional — filled in by Claude's reply"></label>
     <label class="f">From<input name="source" value="${esc(x.source)}" maxlength="120" placeholder="Shop, TikTok seller…"></label>
     <label class="f">Remarks<input name="remarks" value="${esc(x.remarks)}" maxlength="1000" placeholder="e.g. TikTok 112 off 400"></label>
     <label class="f">Notes / verdict<textarea name="notes" maxlength="2000">${esc(x.notes)}</textarea></label>
@@ -699,11 +708,11 @@ function sealedForm(e, slot) {
     m.querySelector("[data-save]").onclick = async (ev) => {
       const row = {
         id: e ? e.id : "", product: field(m, "product").value.trim(), ptype: field(m, "ptype").value || "Other", lang: field(m, "lang").value, bought_on: field(m, "bought_on").value,
-        qty: Math.max(1, parseInt(field(m, "qty").value, 10) || 1), unit_cost: numVal(m, "unit_cost"), sell_price: optVal(m, "sell_price"),
+        qty: Math.max(1, parseInt(field(m, "qty").value, 10) || 1), unit_cost: numVal(m, "unit_cost"), sell_price: optVal(m, "sell_price"), est_price: optVal(m, "est_price"),
         source: field(m, "source").value, remarks: field(m, "remarks").value, notes: field(m, "notes").value,
       };
       if (!row.product) { toast("Enter the item."); return; }
-      if ([row.unit_cost, row.sell_price ?? 0].some((v) => !Number.isFinite(v) || v < 0)) { toast("Prices must be numbers, 0 or more."); return; }
+      if ([row.unit_cost, row.sell_price ?? 0, row.est_price ?? 0].some((v) => !Number.isFinite(v) || v < 0)) { toast("Prices must be numbers, 0 or more."); return; }
       ev.target.disabled = true;
       try {
         const saved = await call("poke_save_sealed", { p_row: row });
@@ -734,10 +743,11 @@ function renderSealed() {
       try { await navigator.clipboard.writeText(pricePrompt()); toast("Prompt copied. Paste it into Claude.", "ok"); }
       catch { toast("Couldn't copy here. Use Open in Claude instead."); }
     };
+    $("pasteest").onclick = () => pasteForm();
   }
-  $("csv").onclick = () => exportCsv("poke-trak-sealed.csv", ["Item", "Language", "Quantity", "Purchase price", "Subtotal", "Sell price", "Sold total", "From", "Date", "Type", "Remarks", "Verdict / notes"],
+  $("csv").onclick = () => exportCsv("poke-trak-sealed.csv", ["Item", "Language", "Quantity", "Purchase price", "Subtotal", "Sell price", "Sold total", "Est. now each", "From", "Date", "Type", "Remarks", "Verdict / notes"],
     DATA.sealed.map((e) => [e.product, langName(e.lang), e.qty, n(e.unit_cost).toFixed(2), (n(e.qty) * n(e.unit_cost)).toFixed(2), hasVal(e.sell_price) ? n(e.sell_price).toFixed(2) : "",
-      hasVal(e.sell_price) ? (n(e.qty) * n(e.sell_price)).toFixed(2) : "", e.source, e.bought_on || "", e.ptype, e.remarks, e.notes]));
+      hasVal(e.sell_price) ? (n(e.qty) * n(e.sell_price)).toFixed(2) : "", hasVal(e.est_price) ? n(e.est_price).toFixed(2) : "", e.source, e.bought_on || "", e.ptype, e.remarks, e.notes]));
   $("fq").oninput = (ev) => { sealedFilter.q = ev.target.value; const pos = ev.target.selectionStart; renderSealed(); $("fq").focus(); $("fq").setSelectionRange(pos, pos); };
   bindRowButtons(DATA.sealed, sealedForm, "poke_delete_sealed", (id) => { DATA.sealed = DATA.sealed.filter((r) => r.id !== id); renderSealed(); });
 }
@@ -757,20 +767,91 @@ function paidCard() {
       <div><span class="muted">Still holding</span><b class="num">${money(holdPaid)}</b><span class="muted">${units(hold)} unit${units(hold) === 1 ? "" : "s"}</span></div>
       <div><span class="muted">Sold</span><b class="num">${sold.length ? money(soldFor) : "—"}</b><span class="muted">${sold.length ? `paid ${money(soldPaid)} <span class="amt ${plCls(soldFor - soldPaid)}">${signed(soldFor - soldPaid)}</span>` : "nothing sold yet"}</span></div>
     </div>
+    ${estLine(hold, holdPaid)}
     ${hold.length ? `<div class="askrow"><button type="button" id="askclaude">Open in Claude</button><button type="button" class="ghost" id="copyprompt" aria-label="Copy prompt">Copy</button></div>
-      <p class="hint">Asks Claude to price what you're still holding from PriceCharting, in S$.</p>` : ""}
+      <div class="askrow"><button type="button" class="ghost" id="pasteest" style="flex:1">Paste Claude's reply</button></div>
+      <p class="hint">Ask Claude to price what you're still holding from PriceCharting in S$, then paste its reply here to fill in each product's estimated price.</p>` : ""}
   </div>`;
 }
-// Groups the sealed items you still hold (same item + kind together) into one question for Claude.
-function pricePrompt() {
+function estLine(hold, holdPaid) {
+  const priced = hold.filter((e) => hasVal(e.est_price));
+  if (!priced.length) return "";
+  const est = hold.reduce((a, e) => a + n(e.qty) * (hasVal(e.est_price) ? n(e.est_price) : n(e.unit_cost)), 0);
+  const last = priced.map((e) => e.est_at || "").sort().pop();
+  const pu = priced.reduce((a, e) => a + n(e.qty), 0), hu = hold.reduce((a, e) => a + n(e.qty), 0);
+  return `<div class="estline"><span class="muted">Est. value now</span><b class="num">${money(est)}</b>
+    <span class="amt ${plCls(est - holdPaid)}">${signed(est - holdPaid)} vs paid</span>
+    <span class="muted" style="flex-basis:100%;font-size:12.5px">${pu === hu ? "All" : `${pu} of ${hu}`} units priced${pu === hu ? "" : " (the rest at what you paid)"}${last ? " · updated " + fmtDate(last.slice(0, 10)) : ""}</span></div>`;
+}
+// The sealed items you still hold, grouped (same item + type + language together). Each group keeps its entry ids.
+const groupKey = (item, kind, lang) => [fold(item).trim(), fold(kind).trim(), String(lang || "EN").toUpperCase()].join("|");
+function holdGroups() {
   const groups = new Map();
   for (const e of DATA.sealed.filter((x) => !hasVal(x.sell_price))) {
-    const lang = e.lang || "EN", key = (e.product.trim() + "|" + (e.ptype || "").trim() + "|" + lang).toLowerCase();
-    const g = groups.get(key) || { item: e.product.trim(), kind: (e.ptype || "").trim(), lang, qty: 0, paid: 0 };
-    g.qty += n(e.qty); g.paid += n(e.qty) * n(e.unit_cost);
+    const lang = e.lang || "EN", key = groupKey(e.product, e.ptype, lang);
+    const g = groups.get(key) || { key, item: e.product.trim(), kind: (e.ptype || "").trim(), lang, qty: 0, paid: 0, ids: [] };
+    g.qty += n(e.qty); g.paid += n(e.qty) * n(e.unit_cost); g.ids.push(e.id);
     groups.set(key, g);
   }
-  const list = [...groups.values()].sort((a, b) => b.paid - a.paid);
+  return [...groups.values()].sort((a, b) => b.paid - a.paid || a.item.localeCompare(b.item));
+}
+// Pull the JSON block out of Claude's reply and match each item to your groups (by name + type + language, else by number).
+function parseEstimates(text) {
+  const t = String(text || "");
+  const fence = [...t.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)].map((m) => m[1]).reverse();
+  const cands = fence.concat([t.slice(t.indexOf("{"), t.lastIndexOf("}") + 1), t.slice(t.indexOf("["), t.lastIndexOf("]") + 1)]);
+  let data = null;
+  for (const c of cands) { try { const v = JSON.parse(c.trim()); if (v && (Array.isArray(v) || Array.isArray(v.items))) { data = v; break; } } catch {} }
+  if (!data) return null;
+  const items = Array.isArray(data) ? data : data.items;
+  const groups = holdGroups(), byKey = new Map(groups.map((g) => [g.key, g]));
+  const out = [], used = new Set();
+  for (const it of items) {
+    const price = Number(it.est_each_sgd ?? it.est_sgd ?? it.est_price ?? it.estimate);
+    const g = byKey.get(groupKey(it.item, it.kind, it.lang)) || (Number.isInteger(it.n) ? groups[it.n - 1] : null);
+    out.push({ name: it.item || (g && g.item) || "?", g: g && !used.has(g.key) ? g : null, price: Number.isFinite(price) && price >= 0 ? Math.round(price * 100) / 100 : null });
+    if (g) used.add(g.key);
+  }
+  return { rate: data.usd_sgd || null, rows: out };
+}
+function pasteForm() {
+  if (editing()) { toast("Finish or cancel the open form first."); return; }
+  openInline($("formslot"), `
+    <div class="ftitle">Paste Claude's reply</div>
+    <p class="hint" style="margin-top:2px">Paste the whole reply (or just its JSON block). Each product's estimated price will be updated.</p>
+    <textarea class="paste" name="reply" placeholder="Paste here…"></textarea>
+    <div data-prev></div>
+    <div class="formbtns"><button type="button" data-save disabled>Update prices</button><button type="button" class="ghost" data-cancel>Cancel</button></div>
+  `, (m) => {
+    let parsed = null;
+    const ta = field(m, "reply"), prev = m.querySelector("[data-prev]"), save = m.querySelector("[data-save]");
+    const show = () => {
+      parsed = ta.value.trim() ? parseEstimates(ta.value) : null;
+      const ok = parsed ? parsed.rows.filter((r) => r.g && r.price !== null) : [];
+      save.disabled = !ok.length;
+      if (!ta.value.trim()) { prev.innerHTML = ""; return; }
+      if (!parsed) { prev.innerHTML = `<p class="hint">Couldn't find the JSON block in that text. Make sure you paste the end of Claude's reply too.</p>`; return; }
+      prev.innerHTML = `<p class="hint">Matched ${ok.length} of ${parsed.rows.length}${parsed.rate ? ` · rate US$1 = S$${esc(parsed.rate)}` : ""}</p><ul class="estprev">${parsed.rows.map((r) =>
+        `<li class="${r.g && r.price !== null ? "" : "miss"}"><span>${esc(r.g ? r.g.item : r.name)}${r.g ? langBadge(r.g.lang) + ` <span class="muted">${esc(r.g.kind)} ×${r.g.qty}</span>` : " — not found"}</span><b class="num">${r.price !== null ? money(r.price) + " ea" : "no price"}</b></li>`).join("")}</ul>`;
+    };
+    ta.oninput = show;
+    m.querySelector("[data-cancel]").onclick = () => renderSealed();
+    save.onclick = async () => {
+      const items = parsed.rows.filter((r) => r.g && r.price !== null).flatMap((r) => r.g.ids.map((id) => ({ id, est_price: r.price })));
+      save.disabled = true;
+      try {
+        const cnt = await call("poke_set_estimates", { p_items: items });
+        const now = new Date().toISOString(), map = new Map(items.map((i) => [i.id, i.est_price]));
+        DATA.sealed = DATA.sealed.map((r) => (map.has(r.id) ? { ...r, est_price: map.get(r.id), est_at: now } : r));
+        renderSealed(); toast(`Updated ${cnt} entr${cnt === 1 ? "y" : "ies"}.`, "ok");
+      } catch (err) { save.disabled = false; showErr(err); }
+    };
+    ta.focus();
+  });
+}
+// One question for Claude covering the sealed items you still hold.
+function pricePrompt() {
+  const list = holdGroups();
   const total = list.reduce((a, g) => a + g.paid, 0);
   const lines = list.map((g, i) => `${i + 1}. ${g.item}${g.lang !== "EN" ? " (" + langName(g.lang) + ")" : ""}${g.kind ? " — " + g.kind : ""} × ${g.qty} (I paid S$${(g.paid / g.qty).toFixed(2)} each, S$${g.paid.toFixed(2)} total)`);
   return `I collect Pokémon TCG and I'm holding these sealed products. Please estimate what they're worth now using PriceCharting (pricecharting.com) prices, converted to Singapore dollars.
@@ -784,7 +865,13 @@ Please:
 - Convert USD to SGD at today's rate and tell me the rate you used.
 - Give me a table: Item, Kind, Qty, My price each (S$), PriceCharting price (US$), Est. value each (S$), Est. total (S$), Gain/loss vs what I paid (S$).
 - End with the total estimated value in S$ and the overall gain/loss against S$${total.toFixed(2)}.
-- If you can't find an exact match, say so and use the closest product, clearly marked.`;
+- If you can't find an exact match, say so and use the closest product, clearly marked.
+- Finally, add a JSON code block in exactly this shape, one entry per numbered line above, copying item / kind / lang exactly as I wrote them (lang is EN, JP or CN). Replace each est_each_sgd null with your estimated value for ONE unit in S$ (a plain number); leave it null only if you really can't price it:
+\`\`\`json
+{"usd_sgd": 1.29, "items": [
+${list.map((g, i) => "  " + JSON.stringify({ n: i + 1, item: g.item, kind: g.kind, lang: g.lang, est_each_sgd: null })).join(",\n")}
+]}
+\`\`\``;
 }
 function sealedRow(e) {
   const buy = n(e.qty) * n(e.unit_cost), sold = hasVal(e.sell_price), sell = n(e.qty) * n(e.sell_price);
@@ -795,6 +882,7 @@ function sealedRow(e) {
       <div class="meta">${[e.ptype, e.source, fmtDate(e.bought_on)].filter(Boolean).map(esc).join(" · ")}</div>
       ${e.remarks ? `<div class="meta">${esc(e.remarks)}</div>` : ""}
       <div class="figs"><span>Paid <b class="num">${money(buy)}</b>${n(e.qty) > 1 ? ` <span class="muted">(${money(e.unit_cost)} ea)</span>` : ""}</span>
+        ${!sold && hasVal(e.est_price) ? `<span>Est. now <b class="num">${money(n(e.qty) * n(e.est_price))}</b>${n(e.qty) > 1 ? ` <span class="muted">(${money(e.est_price)} ea)</span>` : ""}</span><span class="amt ${plCls(n(e.qty) * n(e.est_price) - buy)}">${signed(n(e.qty) * n(e.est_price) - buy)}</span>` : ""}
         ${sold ? `<span>Sold <b class="num">${money(sell)}</b>${n(e.qty) > 1 ? ` <span class="muted">(${money(e.sell_price)} ea)</span>` : ""}</span><span class="amt ${plCls(sell - buy)}">${signed(sell - buy)}</span>` : ""}</div>
       ${e.notes ? `<div class="note">${esc(e.notes)}</div>` : ""}
     </div>

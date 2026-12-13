@@ -306,3 +306,58 @@ begin
   end if;
   return to_jsonb(r) - 'user_id';
 end $$;
+
+-- ---------------------------------------------------------------- v5: estimated current price per unit (S$), e.g. from Claude / PriceCharting
+alter table poke_sealed add column if not exists est_price numeric(12,2);
+alter table poke_sealed add column if not exists est_at timestamptz;
+
+-- p_items: [{"id": "<uuid>", "est_price": 123.45 | null}, ...]. Only touches your own rows. Returns how many rows changed.
+create or replace function poke_set_estimates(p_token text, p_items jsonb) returns int
+language plpgsql security definer set search_path = public, extensions, pg_temp as $$
+declare uid uuid := auth_user(p_token); cnt int;
+begin
+  if jsonb_typeof(p_items) <> 'array' then raise exception 'Expected a list of estimates'; end if;
+  if jsonb_array_length(p_items) > 1000 then raise exception 'Too many estimates'; end if;
+  with x as (
+    select (it->>'id')::uuid as id, nullif(btrim(coalesce(it->>'est_price', '')), '')::numeric as est
+    from jsonb_array_elements(p_items) it)
+  update poke_sealed s set est_price = round(x.est, 2), est_at = now()
+  from x where s.id = x.id and s.user_id = uid and (x.est is null or x.est >= 0);
+  get diagnostics cnt = row_count;
+  return cnt;
+end $$;
+
+-- Saving a sealed product can also set the estimate by hand (only when "est_price" is sent).
+create or replace function poke_save_sealed(p_token text, p_row jsonb) returns jsonb
+language plpgsql security definer set search_path = public, extensions, pg_temp as $$
+declare uid uuid := auth_user(p_token); r poke_sealed; rid uuid := nullif(p_row->>'id', '')::uuid;
+  nm text := btrim(coalesce(p_row->>'product', ''));
+  k text := btrim(coalesce(p_row->>'ptype', ''));
+  q int := greatest(1, coalesce(nullif(p_row->>'qty','')::int, 1));
+  pr numeric := coalesce(nullif(p_row->>'unit_cost','')::numeric, 0);
+  sp numeric := nullif(btrim(coalesce(p_row->>'sell_price','')), '')::numeric;
+  d date := nullif(p_row->>'bought_on','')::date;
+  lg text := poke_lang(p_row->>'lang');
+  has_est boolean := p_row ? 'est_price';
+  est numeric := round(nullif(btrim(coalesce(p_row->>'est_price','')), '')::numeric, 2);
+begin
+  if nm = '' then raise exception 'Enter the set / item'; end if;
+  if k = '' then k := 'Other'; end if;
+  if pr < 0 or coalesce(sp, 0) < 0 or coalesce(est, 0) < 0 then raise exception 'Prices must be 0 or more'; end if;
+  if rid is null then
+    insert into poke_sealed(user_id, bought_on, product, ptype, lang, qty, unit_cost, sell_price, status, sold_for, source, remarks, notes, est_price, est_at)
+    values (uid, d, left(nm, 200), left(k, 40), lg, q, pr, sp, case when sp is null then 'holding' else 'sold' end, coalesce(round(sp * q, 2), 0),
+            left(btrim(coalesce(p_row->>'source','')), 120), left(coalesce(p_row->>'remarks',''), 1000), left(coalesce(p_row->>'notes',''), 2000),
+            case when has_est then est end, case when has_est and est is not null then now() end)
+    returning * into r;
+  else
+    update poke_sealed set bought_on = d, product = left(nm, 200), ptype = left(k, 40), lang = lg, qty = q, unit_cost = pr, sell_price = sp,
+      status = case when sp is null then 'holding' else 'sold' end, sold_for = coalesce(round(sp * q, 2), 0),
+      source = left(btrim(coalesce(p_row->>'source','')), 120), remarks = left(coalesce(p_row->>'remarks',''), 1000), notes = left(coalesce(p_row->>'notes',''), 2000),
+      est_at = case when has_est and est is distinct from est_price then (case when est is null then null else now() end) else est_at end,
+      est_price = case when has_est then est else est_price end
+    where id = rid and user_id = uid returning * into r;
+    if r.id is null then raise exception 'Product not found'; end if;
+  end if;
+  return to_jsonb(r) - 'user_id';
+end $$;
