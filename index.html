@@ -258,10 +258,10 @@ const ico = (k) => `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="cur
 
 // Kind suggestions come from your spreadsheet; you can also type any other kind.
 const LOG_KINDS = ["Booster", "Booster Bundle", "ETB", "Pack", "Jap 10 pack", "Tin", "Knock Out Collection", "Ditto Box", "Luck Pack",
-  "NPL", "PodBreak", "Slot", "Auction", "Singles", "Sell", "Trade", "Grading", "Other"];
+  "NPL", "PodBreak", "Slot", "Auction", "Singles", "Accessories", "Sell", "Trade", "Grading", "Other"];
 const NOT_RIP = new Set(["singles", "sell", "trade", "grading", "other"]);       // everything else counts as packs / breaks
 const isRip = (k) => !NOT_RIP.has(String(k || "").toLowerCase());
-const kindIcon = (k) => { const x = String(k || "").toLowerCase(); return x === "singles" ? "buy" : x === "sell" ? "sell" : x === "trade" ? "trade" : x === "grading" ? "grade" : x === "other" ? "other" : "rip"; };
+const kindIcon = (k) => { const x = String(k || "").toLowerCase(); return x === "accessories" ? "box" : x === "singles" ? "buy" : x === "sell" ? "sell" : x === "trade" ? "trade" : x === "grading" ? "grade" : x === "other" ? "other" : "rip"; };
 const SEALED_KINDS = ["ETB", "SPC", "Booster box", "Booster Bundle", "Costco bundle", "Collection box", "Tin", "Pack", "Case", "Other"];
 
 const friendly = (msg) => /could not find the function|schema cache|permission denied for/i.test(msg || "")
