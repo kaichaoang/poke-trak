@@ -1125,6 +1125,20 @@ async function route() {
 window.addEventListener("hashchange", route);
 try { localStorage.removeItem("poke_lastHash"); } catch {}
 route();
+
+// GitHub Pages lets browsers keep a copy of this page for a while. Check for a newer version and reload once if there is one.
+const APP_VERSION = "2026-12-14.1";
+(async () => {
+  try {
+    const res = await fetch(location.pathname, { cache: "reload" });
+    const m = (await res.text()).match(/const APP_VERSION = "([^"]+)"/);
+    if (m && m[1] !== APP_VERSION && sessionStorage.getItem("poke_reloaded") !== m[1]) {
+      sessionStorage.setItem("poke_reloaded", m[1]);
+      ["config.js", "manifest.webmanifest"].forEach((f) => fetch(f, { cache: "reload" }).catch(() => {}));
+      location.reload();
+    }
+  } catch {}
+})();
 </script>
 </body>
 </html>
