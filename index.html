@@ -188,6 +188,12 @@
   .valcard .lbl { font-size:12.5px; font-weight:700; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); }
   .valcard .big { font-size:28px; font-weight:800; letter-spacing:-.02em; margin:2px 0; }
   .valcard .amtbar { background:var(--bg); box-shadow:none; margin-top:10px; }
+  .pltable { padding:4px 15px; }
+  .plblock { padding:11px 0; }
+  .plblock + .plblock { border-top:1px solid var(--line); }
+  .pltop { display:flex; justify-content:space-between; align-items:center; gap:10px; font-size:16px; }
+  .plfig { display:flex; flex-wrap:wrap; gap:4px 16px; margin-top:4px; font-size:14.5px; }
+  .plnote { font-size:12.5px; color:var(--muted); margin-top:3px; }
   .quick { display:flex; gap:8px; margin:0 0 4px; }
   .quick button { margin:0; flex:1; white-space:nowrap; }
   .quick button.ghost { padding:11px 12px; font-size:15px; }
@@ -510,66 +516,67 @@ function renderAuth(notice) {
 
 // ------------------------------------------------------------------ maths
 const hasVal = (v) => v !== null && v !== undefined && v !== "";
+// Singles: what an entry cost you, and what it brought back. Price is per card; a trade top-up is one amount.
+const singleCost = (e) => e.action === "trade" ? (e.cash_dir === "out" ? n(e.amount) : 0) : e.action === "sell" ? 0 : n(e.qty) * n(e.amount);
+const singleBack = (e) => e.action === "trade" ? (e.cash_dir === "in" ? n(e.amount) : 0) : e.action === "sell" ? n(e.qty) * n(e.amount) : 0;
+// Sealed: sold items are worth what you sold them for; held items use the estimate, else what you paid.
+const sealedValue = (e) => n(e.qty) * (hasVal(e.sell_price) ? n(e.sell_price) : hasVal(e.est_price) ? n(e.est_price) : n(e.unit_cost));
 function summary(d) {
-  const s = { ripSpent: 0, ripCount: 0, sealedHoldCost: 0, sealedHoldUnits: 0, sealedHoldEst: 0, sealedEstUnits: 0, sealedSoldCost: 0, sealedSoldFor: 0, sealedSoldUnits: 0 };
-  for (const e of d.log) { s.ripSpent += n(e.cost); s.ripCount++; }
-  for (const e of d.sealed) {
-    const cost = n(e.qty) * n(e.unit_cost);
-    if (hasVal(e.sell_price)) { s.sealedSoldCost += cost; s.sealedSoldFor += n(e.qty) * n(e.sell_price); s.sealedSoldUnits += n(e.qty); }
-    else { s.sealedHoldCost += cost; s.sealedHoldUnits += n(e.qty); s.sealedHoldEst += hasVal(e.est_price) ? n(e.qty) * n(e.est_price) : cost; if (hasVal(e.est_price)) s.sealedEstUnits += n(e.qty); }
-  }
-  s.sealedProfit = s.sealedSoldFor - s.sealedSoldCost;
-  s.singlesOut = 0; s.singlesIn = 0; s.singlesBought = 0; s.singlesSold = 0;
-  for (const e of d.singles || []) {
-    if (e.cash_dir === "in") s.singlesIn += n(e.amount); else if (e.cash_dir === "out") s.singlesOut += n(e.amount);
-    if (e.action === "buy") s.singlesBought++; else if (e.action === "sell") s.singlesSold++;
-  }
-  s.sealedNow = s.sealedEstUnits ? s.sealedHoldEst : s.sealedHoldCost;
-  s.spent = s.ripSpent + s.sealedHoldCost + s.sealedSoldCost + s.singlesOut;
-  s.back = s.sealedSoldFor + s.singlesIn;
+  const sum = (list, f) => list.reduce((a, e) => a + f(e), 0);
+  const s = {};
+  s.ripCost = sum(d.log, (e) => n(e.cost)); s.ripCount = d.log.length;
+  s.singlesCost = sum(d.singles || [], singleCost); s.singlesBack = sum(d.singles || [], singleBack); s.singlesCount = (d.singles || []).length;
+  s.sealedCost = sum(d.sealed, (e) => n(e.qty) * n(e.unit_cost)); s.sealedValue = sum(d.sealed, sealedValue);
+  s.sealedUnits = sum(d.sealed, (e) => n(e.qty));
+  s.sealedEstUnits = sum(d.sealed.filter((e) => !hasVal(e.sell_price) && hasVal(e.est_price)), (e) => n(e.qty));
+  s.sealedHeldUnits = sum(d.sealed.filter((e) => !hasVal(e.sell_price)), (e) => n(e.qty));
   s.latest = d.holdings[0] || null;
-  s.value = s.latest ? n(s.latest.amount) : null;
-  s.worth = (s.value || 0) + s.sealedNow;
-  s.pnl = s.worth + s.back - s.spent;
+  s.cardsValue = s.latest ? n(s.latest.amount) : null;
+  s.cardsCost = s.ripCost + s.singlesCost;
+  s.cardsWorth = (s.cardsValue || 0) + s.singlesBack;          // cash from card sales counts as value already realised
+  s.value = s.cardsWorth + s.sealedValue;
+  s.cost = s.cardsCost + s.sealedCost;
+  s.pnl = s.value - s.cost;
   return s;
 }
 const fmtWhen = (ts) => new Date(ts).toLocaleString("en-SG", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" });
 
-// ------------------------------------------------------------------ Dashboard: estimated P&L, plus your cards & slabs value typed in from your price app
+// ------------------------------------------------------------------ Dashboard: est. P&L = (cards value + sealed est.) − (ripped + singles + sealed cost)
+function plBlock(name, value, cost, note) {
+  const v = value === null ? null : value - cost;
+  return `<div class="plblock"><div class="pltop"><b>${esc(name)}</b>${v === null ? `<span class="muted">add value</span>` : `<span class="amt ${plCls(v)}">${signed(v)}</span>`}</div>
+    <div class="plfig"><span>Est. value <b class="num">${value === null ? "—" : money(value)}</b></span><span>Cost <b class="num">${money(cost)}</b></span></div>
+    <div class="plnote">${note}</div></div>`;
+}
 function renderAssets() {
   const d = DATA, s = summary(d);
   const hist = d.holdings;
+  const pl = (v) => `<span class="amt ${plCls(v)}">${signed(v)}</span>`;
   app.innerHTML = `
     <div class="hero">
       <div class="lbl">Est. P&amp;L</div>
       <div class="big num">${signed(s.pnl)}</div>
-      <div class="sub"><span>Worth now ${money(s.worth)} + sales ${money(s.back)} − spent ${money(s.spent)}</span></div>
-      ${s.value === null ? `<div class="sub"><span>Add your cards &amp; slabs value below to count them.</span></div>` : ""}
+      <div class="sub"><span>Est. value ${money(s.value)} − cost ${money(s.cost)}</span></div>
+      ${s.cardsValue === null ? `<div class="sub"><span>Add your ripped &amp; singles value below to count your cards.</span></div>` : ""}
     </div>
     <div class="card valcard">
-      <div class="lbl">Cards &amp; slabs value</div>
-      <div class="big num">${s.value !== null ? money(s.value) : "—"}</div>
-      <div class="muted">${s.latest ? `Updated ${esc(fmtWhen(s.latest.recorded_at))}` : "Type in what your price app says your cards &amp; slabs are worth."}</div>
+      <div class="lbl">Ripped &amp; singles est. value</div>
+      <div class="big num">${s.cardsValue !== null ? money(s.cardsValue) : "—"}</div>
+      <div class="muted">${s.latest ? `Updated ${esc(fmtWhen(s.latest.recorded_at))}` : "Type in what your price app says the cards you pulled and bought are worth."}</div>
       <form class="amtbar" id="amtform" autocomplete="off">
         <span class="pre">S$</span>
-        <input id="amt" type="number" step="0.01" min="0" inputmode="decimal" placeholder="${s.value !== null ? esc(n(s.value).toFixed(2)) : "0.00"}" aria-label="Cards and slabs value in S$">
+        <input id="amt" type="number" step="0.01" min="0" inputmode="decimal" placeholder="${s.cardsValue !== null ? esc(n(s.cardsValue).toFixed(2)) : "0.00"}" aria-label="Ripped and singles estimated value in S$">
         <button type="submit">Update</button>
       </form>
     </div>
-    <div class="quick"><button type="button" id="qsale">＋ Record a sale</button><button type="button" class="ghost" id="qtrade">＋ Trade</button></div>
-    <p class="hint" style="margin:0 0 12px">Sales and trades of cards go in Singles. Sold something sealed? Edit it on Sealed and add a sell price.</p>
-    <div class="tiles">
-      <div class="tile"><div class="lbl">Spent on ripping</div><div class="v">${money(s.ripSpent)}</div>
-        <div class="s">${s.ripCount} entr${s.ripCount === 1 ? "y" : "ies"}</div></div>
-      <div class="tile"><div class="lbl">Singles net cash</div><div class="v">${(d.singles || []).length ? signed(s.singlesIn - s.singlesOut) : "—"}</div>
-        <div class="s">${(d.singles || []).length ? `paid ${money(s.singlesOut)} · got ${money(s.singlesIn)}` : "nothing yet"}</div></div>
-      <div class="tile"><div class="lbl">Sealed holding</div><div class="v">${money(s.sealedNow)}</div>
-        <div class="s">${s.sealedEstUnits ? `est. now · paid ${money(s.sealedHoldCost)} <span class="amt ${plCls(s.sealedHoldEst - s.sealedHoldCost)}">${signed(s.sealedHoldEst - s.sealedHoldCost)}</span>`
-          : `${s.sealedHoldUnits} unit${s.sealedHoldUnits === 1 ? "" : "s"} at purchase price`}</div></div>
-      <div class="tile"><div class="lbl">Sales</div><div class="v">${s.back ? money(s.back) : "—"}</div>
-        <div class="s">${s.back ? [s.sealedSoldUnits ? `sealed ${money(s.sealedSoldFor)} (${signed(s.sealedProfit)})` : "", s.singlesIn ? `singles ${money(s.singlesIn)}` : ""].filter(Boolean).join(" · ") : "nothing sold yet"}</div></div>
+    <div class="card pltable">
+      ${plBlock("Ripped & singles", s.cardsValue !== null || s.singlesBack ? s.cardsWorth : null, s.cardsCost,
+        `Ripped ${money(s.ripCost)} · Singles ${money(s.singlesCost)}${s.singlesBack ? ` · card sales ${money(s.singlesBack)} added to value` : ""}`)}
+      ${plBlock("Sealed", s.sealedValue, s.sealedCost,
+        s.sealedHeldUnits ? (s.sealedEstUnits === s.sealedHeldUnits ? "All held units at Claude's estimate" : `${s.sealedEstUnits} of ${s.sealedHeldUnits} held units estimated, the rest at cost`) : "Nothing held")}
     </div>
-    ${hist.length ? `<h2>Cards &amp; slabs value history</h2><div class="card">${hist.map((h, i) => {
+    <div class="quick"><button type="button" class="ghost" id="qsale">＋ Record a sale</button><button type="button" class="ghost" id="qtrade">＋ Trade</button></div>
+    ${hist.length ? `<h2>Ripped &amp; singles value history</h2><div class="card">${hist.map((h, i) => {
       const prev = hist[i + 1], ch = prev ? n(h.amount) - n(prev.amount) : null;
       return `<div class="hrow"><div><b class="num">${money(h.amount)}</b><div class="muted">${esc(fmtWhen(h.recorded_at))}</div></div>
         <div class="rowend">${ch !== null ? `<span class="amt ${plCls(ch)}">${signed(ch)}</span>` : ""}
@@ -582,7 +589,7 @@ function renderAssets() {
     if (raw === "" || !Number.isFinite(v) || v < 0) { toast("Enter an amount, 0 or more."); return; }
     $("amt").blur();
     const btn = ev.target.querySelector("button"); btn.disabled = true;
-    try { const h = await call("poke_add_holding", { p_amount: v }); DATA.holdings.unshift(h); toast("Cards & slabs value updated.", "ok"); renderAssets(); }
+    try { const h = await call("poke_add_holding", { p_amount: v }); DATA.holdings.unshift(h); toast("Value updated.", "ok"); renderAssets(); }
     catch (err) { btn.disabled = false; showErr(err); }
   };
   app.querySelectorAll("[data-hdel]").forEach((b) => (b.onclick = async () => {
@@ -637,7 +644,7 @@ function logForm(e, slot) {
       <label class="f">Qty<input name="qty" type="number" min="1" step="1" inputmode="numeric" value="${esc(x.qty)}"></label>
     </div>
     <div class="grid2">
-      <label class="f">Price (S$ each)<input name="price" type="number" step="0.01" min="0" inputmode="decimal" value="${e ? esc(n(x.price)) : ""}" placeholder="0.00"></label>
+      <label class="f">Cost price (each)<input name="price" type="number" step="0.01" min="0" inputmode="decimal" value="${e ? esc(n(x.price)) : ""}" placeholder="0.00"></label>
       <label class="f">Subtotal<input name="subtotal" readonly tabindex="-1" class="ro"></label>
     </div>
     <label class="f">From<input name="source" value="${esc(x.source)}" maxlength="120" placeholder="Shop, TikTok seller…"></label>
@@ -682,11 +689,11 @@ function renderLog() {
       <select id="fk"><option value="">All types</option>${opts(kinds, logFilter.kind)}</select>
       <select id="fl"><option value="">All languages</option>${opts(LANGS, logFilter.lang)}</select>
     </div>
-    <div class="totals"><span>${rows.length} entr${rows.length === 1 ? "y" : "ies"}</span><span>Spent <b>${money(total)}</b></span></div>
+    <div class="totals"><span>${rows.length} entr${rows.length === 1 ? "y" : "ies"}</span><span>Cost <b>${money(total)}</b></span></div>
     <div id="formslot"></div>
     <div id="list">${rows.length ? rows.map(logRow).join("") : `<div class="card empty">${DATA.log.length ? "No entries match." : "No entries yet. Tap ＋ Add."}</div>`}</div>`;
   $("add").onclick = () => logForm();
-  $("csv").onclick = () => exportCsv("poke-trak-ripped.csv", ["Item", "Language", "Quantity", "Price", "Subtotal", "From", "Date", "Type", "Remarks", "Verdict / notes"],
+  $("csv").onclick = () => exportCsv("poke-trak-ripped.csv", ["Item", "Language", "Quantity", "Cost price each", "Cost total", "From", "Date", "Type", "Remarks", "Verdict / notes"],
     DATA.log.map((e) => [e.item, langName(e.lang), e.qty, n(e.price).toFixed(2), n(e.cost).toFixed(2), e.source, e.happened_on || "", e.kind, e.remarks, e.notes]));
   $("fq").oninput = (ev) => { logFilter.q = ev.target.value; const pos = ev.target.selectionStart; renderLog(); $("fq").focus(); $("fq").setSelectionRange(pos, pos); };
   $("fk").onchange = (ev) => { logFilter.kind = ev.target.value; renderLog(); };
@@ -712,14 +719,13 @@ const ACTIONS = [["buy", "Bought"], ["sell", "Sold"], ["trade", "Traded"], ["gra
 const actName = (a) => (ACTIONS.find((x) => x[0] === a) || ACTIONS[0])[1];
 const actIcon = (a) => ({ buy: "buy", sell: "sell", trade: "trade", grading: "grade" })[a] || "buy";
 const ACT_LABELS = {
-  buy: { card: "Card(s) bought", amt: "Paid (S$ total)", src: "Bought from" },
-  sell: { card: "Card(s) sold", amt: "Sold for (S$ total)", src: "Sold to" },
+  buy: { card: "Card(s) bought", amt: "Cost price (each)", src: "Bought from" },
+  sell: { card: "Card(s) sold", amt: "Sold price (each)", src: "Sold to" },
   trade: { card: "You got", amt: "Top-up (S$)", src: "Traded with" },
-  grading: { card: "Card(s) sent", amt: "Grading fee (S$ total)", src: "Graded by" },
+  grading: { card: "Card(s) sent", amt: "Grading fee (each)", src: "Graded by" },
 };
 const GRADES = ["Raw", "PSA 10", "PSA 9", "PSA 8", "BGS 10", "BGS 9.5", "CGC 10", "CGC 9.5", "TAG 10", "ACE 10"];
 const CASH_DIRS = [["none", "No cash"], ["out", "I paid extra"], ["in", "I received extra"]];
-const cashSigned = (e) => (e.cash_dir === "in" ? n(e.amount) : e.cash_dir === "out" ? -n(e.amount) : 0);
 const singlesFilter = { q: "", action: "", lang: "" };
 let pendingSingle = null;   // "sell" / "trade" when you tap a quick button on the dashboard
 function singleForm(e, slot, preset) {
@@ -744,6 +750,7 @@ function singleForm(e, slot, preset) {
       <label class="f">Qty<input name="qty" type="number" min="1" step="1" inputmode="numeric" value="${esc(x.qty)}"></label>
       <label class="f" data-amtwrap><span data-l="amt"></span><input name="amount" type="number" step="0.01" min="0" inputmode="decimal" value="${e && n(x.amount) ? esc(n(x.amount)) : ""}" placeholder="0.00"></label>
     </div>
+    <p class="hint" data-stot></p>
     <label class="f"><span data-l="src"></span><input name="source" value="${esc(x.source)}" maxlength="120" placeholder="Person, shop, TikTok…"></label>
     <label class="f">Remarks<input name="remarks" value="${esc(x.remarks)}" maxlength="1000"></label>
     <label class="f">Notes<textarea name="notes" maxlength="2000">${esc(x.notes)}</textarea></label>
@@ -755,8 +762,10 @@ function singleForm(e, slot, preset) {
       m.querySelectorAll("[data-trade]").forEach((el) => el.classList.toggle("hidden", !trade));
       const noCash = trade && field(m, "cash_dir").value === "none";
       field(m, "amount").disabled = noCash; if (noCash) field(m, "amount").value = "";
+      const q = Math.max(1, parseInt(field(m, "qty").value, 10) || 1), v = numVal(m, "amount");
+      m.querySelector("[data-stot]").innerHTML = trade ? "" : `${a === "sell" ? "Sold for" : "Cost"} <b>${money(q * v)}</b>${q > 1 ? ` (${q} × ${money(v)})` : ""}`;
     };
-    field(m, "action").onchange = upd; field(m, "cash_dir").onchange = upd; upd();
+    field(m, "action").onchange = upd; field(m, "cash_dir").onchange = upd; field(m, "qty").oninput = upd; field(m, "amount").oninput = upd; upd();
     if (e) m.dataset.langTouched = "1";
     attachSuggest(field(m, "set_name"), langFromPick(m, bindLang(m)));
     m.querySelector("[data-cancel]").onclick = () => renderSingles();
@@ -788,35 +797,26 @@ function renderSingles() {
   const all = DATA.singles;
   const rows = all.filter((e) => (!singlesFilter.action || e.action === singlesFilter.action) && (!singlesFilter.lang || (e.lang || "EN") === singlesFilter.lang)
     && (!q || [e.card, e.gave, e.set_name, e.grade, langName(e.lang), e.source, e.remarks, e.notes].join(" ").toLowerCase().includes(q)));
-  const sumBy = (list, a) => list.filter((e) => e.action === a).reduce((t, e) => t + n(e.amount), 0);
-  const cnt = (a) => all.filter((e) => e.action === a).length;
-  const trades = all.filter((e) => e.action === "trade"), tradeNet = trades.reduce((t, e) => t + cashSigned(e), 0);
-  const net = all.reduce((t, e) => t + cashSigned(e), 0), fnet = rows.reduce((t, e) => t + cashSigned(e), 0);
+  const cost = all.reduce((t, e) => t + singleCost(e), 0), fcost = rows.reduce((t, e) => t + singleCost(e), 0);
   app.innerHTML = `
     <div class="pagehead"><h2 class="page">Singles</h2>
       <div class="btns" style="display:flex;gap:6px"><button class="ghost" id="csv" title="Export CSV" aria-label="Export CSV">${ico("download")}</button><button id="add">＋ Add</button></div></div>
     <div class="card paid">
-      <div class="lbl">Net cash on singles</div>
-      <div class="big num">${all.length ? signed(net) : "—"}</div>
-      <div class="muted">${all.length} entr${all.length === 1 ? "y" : "ies"} · what these cards are worth goes in your cards &amp; slabs value on the dashboard</div>
-      <div class="paidsplit">
-        <div><span class="muted">Bought</span><b class="num">${money(sumBy(all, "buy"))}</b><span class="muted">${cnt("buy")} entr${cnt("buy") === 1 ? "y" : "ies"}</span></div>
-        <div><span class="muted">Sold</span><b class="num">${money(sumBy(all, "sell"))}</b><span class="muted">${cnt("sell")} entr${cnt("sell") === 1 ? "y" : "ies"}</span></div>
-        <div><span class="muted">Grading</span><b class="num">${money(sumBy(all, "grading"))}</b><span class="muted">${cnt("grading")} entr${cnt("grading") === 1 ? "y" : "ies"}</span></div>
-        <div><span class="muted">Trades</span><b class="num">${trades.length}</b><span class="muted">${tradeNet ? `top-ups ${signed(tradeNet)}` : "no cash"}</span></div>
-      </div>
+      <div class="lbl">Cost</div>
+      <div class="big num">${money(cost)}</div>
+      <div class="muted">${all.length} entr${all.length === 1 ? "y" : "ies"} · cards bought, grading fees and trade top-ups you paid</div>
     </div>
     <div class="filters">
       <input class="q" id="fq" type="search" placeholder="Search card, set, grade, notes…" value="${esc(singlesFilter.q)}">
       <select id="fa"><option value="">All actions</option>${opts(ACTIONS, singlesFilter.action)}</select>
       <select id="fl"><option value="">All languages</option>${opts(LANGS, singlesFilter.lang)}</select>
     </div>
-    ${q || singlesFilter.action || singlesFilter.lang ? `<div class="totals"><span>${rows.length} entr${rows.length === 1 ? "y" : "ies"}</span><span>Net <b>${signed(fnet)}</b></span></div>` : ""}
+    ${q || singlesFilter.action || singlesFilter.lang ? `<div class="totals"><span>${rows.length} entr${rows.length === 1 ? "y" : "ies"}</span><span>Cost <b>${money(fcost)}</b></span></div>` : ""}
     <div id="formslot"></div>
     <div id="list">${rows.length ? rows.map(singleRow).join("") : `<div class="card empty">${all.length ? "No entries match." : "No singles yet. Tap ＋ Add to log a card you bought, sold, traded or sent for grading."}</div>`}</div>`;
   $("add").onclick = () => singleForm();
-  $("csv").onclick = () => exportCsv("poke-trak-singles.csv", ["Date", "Action", "Card", "Gave", "Set", "Language", "Grade", "Quantity", "Amount", "Cash", "With", "Remarks", "Notes"],
-    all.map((e) => [e.happened_on || "", actName(e.action), e.card, e.gave, e.set_name, langName(e.lang), e.grade, e.qty, n(e.amount).toFixed(2),
+  $("csv").onclick = () => exportCsv("poke-trak-singles.csv", ["Date", "Action", "Card", "Gave", "Set", "Language", "Grade", "Quantity", "Price each / top-up", "Cost", "Sold for / received", "Cash", "With", "Remarks", "Notes"],
+    all.map((e) => [e.happened_on || "", actName(e.action), e.card, e.gave, e.set_name, langName(e.lang), e.grade, e.qty, n(e.amount).toFixed(2), singleCost(e).toFixed(2), singleBack(e).toFixed(2),
       e.cash_dir === "in" ? "received" : e.cash_dir === "out" ? "paid" : "", e.source, e.remarks, e.notes]));
   $("fq").oninput = (ev) => { singlesFilter.q = ev.target.value; const pos = ev.target.selectionStart; renderSingles(); $("fq").focus(); $("fq").setSelectionRange(pos, pos); };
   $("fa").onchange = (ev) => { singlesFilter.action = ev.target.value; renderSingles(); };
@@ -824,8 +824,14 @@ function renderSingles() {
   bindRowButtons(DATA.singles, singleForm, "poke_delete_single", (id) => { DATA.singles = DATA.singles.filter((r) => r.id !== id); renderSingles(); });
   if (pendingSingle) { const a = pendingSingle; pendingSingle = null; singleForm(null, null, a); }
 }
+function singleFigs(e) {
+  const ea = n(e.qty) > 1 && e.action !== "trade" ? ` <span class="muted">(${money(e.amount)} ea)</span>` : "";
+  if (e.action === "sell") return `<span>Sold for <b class="num">${money(singleBack(e))}</b>${ea}</span>`;
+  if (e.action === "trade") return e.cash_dir === "out" ? `<span>Top-up paid <b class="num">${money(e.amount)}</b></span>`
+    : e.cash_dir === "in" ? `<span>Top-up received <b class="num">${money(e.amount)}</b></span>` : `<span class="muted">No cash</span>`;
+  return `<span>Cost <b class="num">${money(singleCost(e))}</b>${ea}</span>`;
+}
 function singleRow(e) {
-  const c = cashSigned(e);
   return `<div class="card ent">
     <span class="kb" title="${esc(actName(e.action))}">${ico(actIcon(e.action))}</span>
     <div class="body">
@@ -833,7 +839,7 @@ function singleRow(e) {
       ${e.action === "trade" && e.gave ? `<div class="meta">Gave: ${esc(e.gave)}</div>` : ""}
       <div class="meta">${[actName(e.action), e.set_name, e.source, fmtDate(e.happened_on)].filter(Boolean).map(esc).join(" · ")}</div>
       ${e.remarks ? `<div class="meta">${esc(e.remarks)}</div>` : ""}
-      <div class="figs">${c < 0 ? `<span>Paid <b class="num">${money(-c)}</b></span>` : c > 0 ? `<span>Received <b class="num">${money(c)}</b></span>` : `<span class="muted">No cash</span>`}</div>
+      <div class="figs">${singleFigs(e)}</div>
       ${e.notes ? `<div class="note">${esc(e.notes)}</div>` : ""}
     </div>
     <div class="side">${e.action !== "buy" ? `<span class="tag${e.action === "sell" ? " sold" : ""}">${esc(actName(e.action))}</span>` : ""}
@@ -858,8 +864,8 @@ function sealedForm(e, slot) {
       <label class="f">Qty<input name="qty" type="number" min="1" step="1" inputmode="numeric" value="${esc(x.qty)}"></label>
     </div>
     <div class="grid2">
-      <label class="f">Purchase price<input name="unit_cost" type="number" step="0.01" min="0" inputmode="decimal" value="${e ? esc(n(x.unit_cost)) : ""}" placeholder="each"></label>
-      <label class="f">Sell price<input name="sell_price" type="number" step="0.01" min="0" inputmode="decimal" value="${hasVal(x.sell_price) ? esc(n(x.sell_price)) : ""}" placeholder="each"></label>
+      <label class="f">Cost price (each)<input name="unit_cost" type="number" step="0.01" min="0" inputmode="decimal" value="${e ? esc(n(x.unit_cost)) : ""}" placeholder="each"></label>
+      <label class="f">Sold price (each)<input name="sell_price" type="number" step="0.01" min="0" inputmode="decimal" value="${hasVal(x.sell_price) ? esc(n(x.sell_price)) : ""}" placeholder="each"></label>
     </div>
     <p class="hint" data-tot></p>
     <label class="f">Est. price now (each, S$)<input name="est_price" type="number" step="0.01" min="0" inputmode="decimal" value="${hasVal(x.est_price) ? esc(n(x.est_price)) : ""}" placeholder="optional — filled in by Claude's reply"></label>
@@ -870,7 +876,7 @@ function sealedForm(e, slot) {
   `, (m) => {
     const upd = () => {
       const q = Math.max(1, parseInt(field(m, "qty").value, 10) || 1), buy = q * numVal(m, "unit_cost"), sp = optVal(m, "sell_price");
-      m.querySelector("[data-tot]").innerHTML = `Bought for <b>${money(buy)}</b>` + (sp === null ? " · leave sell price blank until you sell"
+      m.querySelector("[data-tot]").innerHTML = `Cost <b>${money(buy)}</b>` + (sp === null ? " · leave sell price blank until you sell"
         : ` · sold for <b>${money(q * sp)}</b> <span class="amt ${plCls(q * sp - buy)}">${signed(q * sp - buy)}</span>`);
     };
     ["qty", "unit_cost", "sell_price"].forEach((k) => (field(m, k).oninput = upd)); upd();
@@ -905,7 +911,7 @@ function renderSealed() {
       <div class="btns" style="display:flex;gap:6px"><button class="ghost" id="csv" title="Export CSV" aria-label="Export CSV">${ico("download")}</button><button id="add">＋ Add</button></div></div>
     ${paidCard()}
     <div class="filters" style="grid-template-columns:1fr"><input class="q" id="fq" type="search" placeholder="Search item, kind, from, remarks…" value="${esc(sealedFilter.q)}"></div>
-    ${q ? `<div class="totals"><span>${rows.length} match${rows.length === 1 ? "" : "es"}</span><span>${t.units} unit${t.units === 1 ? "" : "s"}</span><span>Paid <b>${money(t.cost)}</b></span></div>` : ""}
+    ${q ? `<div class="totals"><span>${rows.length} match${rows.length === 1 ? "" : "es"}</span><span>${t.units} unit${t.units === 1 ? "" : "s"}</span><span>Cost <b>${money(t.cost)}</b></span></div>` : ""}
     <div id="formslot"></div>
     <div>${rows.length ? rows.map(sealedRow).join("") : `<div class="card empty">${DATA.sealed.length ? "Nothing matches." : "No sealed products yet. Tap ＋ Add."}</div>`}</div>`;
   $("add").onclick = () => sealedForm();
@@ -917,7 +923,7 @@ function renderSealed() {
     };
     $("pasteest").onclick = () => pasteForm();
   }
-  $("csv").onclick = () => exportCsv("poke-trak-sealed.csv", ["Item", "Language", "Quantity", "Purchase price", "Subtotal", "Sell price", "Sold total", "Est. now each", "From", "Date", "Type", "Remarks", "Verdict / notes"],
+  $("csv").onclick = () => exportCsv("poke-trak-sealed.csv", ["Item", "Language", "Quantity", "Cost price each", "Cost total", "Sold price each", "Sold total", "Est. now each", "From", "Date", "Type", "Remarks", "Verdict / notes"],
     DATA.sealed.map((e) => [e.product, langName(e.lang), e.qty, n(e.unit_cost).toFixed(2), (n(e.qty) * n(e.unit_cost)).toFixed(2), hasVal(e.sell_price) ? n(e.sell_price).toFixed(2) : "",
       hasVal(e.sell_price) ? (n(e.qty) * n(e.sell_price)).toFixed(2) : "", hasVal(e.est_price) ? n(e.est_price).toFixed(2) : "", e.source, e.bought_on || "", e.ptype, e.remarks, e.notes]));
   $("fq").oninput = (ev) => { sealedFilter.q = ev.target.value; const pos = ev.target.selectionStart; renderSealed(); $("fq").focus(); $("fq").setSelectionRange(pos, pos); };
@@ -927,18 +933,13 @@ function renderSealed() {
 function paidCard() {
   const all = DATA.sealed;
   const sum = (list, f) => list.reduce((a, e) => a + f(e), 0);
-  const hold = all.filter((e) => !hasVal(e.sell_price)), sold = all.filter((e) => hasVal(e.sell_price));
-  const paid = sum(all, (e) => n(e.qty) * n(e.unit_cost)), holdPaid = sum(hold, (e) => n(e.qty) * n(e.unit_cost));
-  const soldPaid = sum(sold, (e) => n(e.qty) * n(e.unit_cost)), soldFor = sum(sold, (e) => n(e.qty) * n(e.sell_price));
-  const units = (l) => sum(l, (e) => n(e.qty));
+  const hold = all.filter((e) => !hasVal(e.sell_price));
+  const cost = sum(all, (e) => n(e.qty) * n(e.unit_cost)), holdPaid = sum(hold, (e) => n(e.qty) * n(e.unit_cost));
+  const units = sum(all, (e) => n(e.qty));
   return `<div class="card paid">
-    <div class="lbl">You paid</div>
-    <div class="big num">${money(paid)}</div>
-    <div class="muted">for ${units(all)} unit${units(all) === 1 ? "" : "s"} across ${all.length} purchase${all.length === 1 ? "" : "s"}</div>
-    <div class="paidsplit">
-      <div><span class="muted">Still holding</span><b class="num">${money(holdPaid)}</b><span class="muted">${units(hold)} unit${units(hold) === 1 ? "" : "s"}</span></div>
-      <div><span class="muted">Sold</span><b class="num">${sold.length ? money(soldFor) : "—"}</b><span class="muted">${sold.length ? `paid ${money(soldPaid)} <span class="amt ${plCls(soldFor - soldPaid)}">${signed(soldFor - soldPaid)}</span>` : "nothing sold yet"}</span></div>
-    </div>
+    <div class="lbl">Cost</div>
+    <div class="big num">${money(cost)}</div>
+    <div class="muted">for ${units} unit${units === 1 ? "" : "s"} across ${all.length} purchase${all.length === 1 ? "" : "s"}</div>
     ${estLine(hold, holdPaid)}
     ${hold.length ? `<div class="askrow"><button type="button" id="askclaude">Open in Claude</button><button type="button" class="ghost" id="copyprompt" aria-label="Copy prompt">Copy</button></div>
       <div class="askrow"><button type="button" class="ghost" id="pasteest" style="flex:1">Paste Claude's reply</button></div>
@@ -952,8 +953,8 @@ function estLine(hold, holdPaid) {
   const last = priced.map((e) => e.est_at || "").sort().pop();
   const pu = priced.reduce((a, e) => a + n(e.qty), 0), hu = hold.reduce((a, e) => a + n(e.qty), 0);
   return `<div class="estline"><span class="muted">Est. value now</span><b class="num">${money(est)}</b>
-    <span class="amt ${plCls(est - holdPaid)}">${signed(est - holdPaid)} vs paid</span>
-    <span class="muted" style="flex-basis:100%;font-size:12.5px">${pu === hu ? "All" : `${pu} of ${hu}`} units priced${pu === hu ? "" : " (the rest at what you paid)"}${last ? " · updated " + fmtDate(last.slice(0, 10)) : ""}</span></div>`;
+    <span class="amt ${plCls(est - holdPaid)}">${signed(est - holdPaid)} vs cost</span>
+    <span class="muted" style="flex-basis:100%;font-size:12.5px">${pu === hu ? "All" : `${pu} of ${hu}`} units priced${pu === hu ? "" : " (the rest at cost)"}${last ? " · updated " + fmtDate(last.slice(0, 10)) : ""}</span></div>`;
 }
 // The sealed items you still hold, grouped (same item + type + language together). Each group keeps its entry ids.
 const groupKey = (item, kind, lang) => [fold(item).trim(), fold(kind).trim(), String(lang || "EN").toUpperCase()].join("|");
@@ -1053,7 +1054,7 @@ function sealedRow(e) {
       <div class="title">${esc(e.product)}${langBadge(e.lang)}${n(e.qty) > 1 ? ` <span class="muted">×${e.qty}</span>` : ""}</div>
       <div class="meta">${[e.ptype, e.source, fmtDate(e.bought_on)].filter(Boolean).map(esc).join(" · ")}</div>
       ${e.remarks ? `<div class="meta">${esc(e.remarks)}</div>` : ""}
-      <div class="figs"><span>Paid <b class="num">${money(buy)}</b>${n(e.qty) > 1 ? ` <span class="muted">(${money(e.unit_cost)} ea)</span>` : ""}</span>
+      <div class="figs"><span>Cost <b class="num">${money(buy)}</b>${n(e.qty) > 1 ? ` <span class="muted">(${money(e.unit_cost)} ea)</span>` : ""}</span>
         ${!sold && hasVal(e.est_price) ? `<span>Est. now <b class="num">${money(n(e.qty) * n(e.est_price))}</b>${n(e.qty) > 1 ? ` <span class="muted">(${money(e.est_price)} ea)</span>` : ""}</span><span class="amt ${plCls(n(e.qty) * n(e.est_price) - buy)}">${signed(n(e.qty) * n(e.est_price) - buy)}</span>` : ""}
         ${sold ? `<span>Sold <b class="num">${money(sell)}</b>${n(e.qty) > 1 ? ` <span class="muted">(${money(e.sell_price)} ea)</span>` : ""}</span><span class="amt ${plCls(sell - buy)}">${signed(sell - buy)}</span>` : ""}</div>
       ${e.notes ? `<div class="note">${esc(e.notes)}</div>` : ""}

@@ -4,10 +4,10 @@ Track Pokémon TCG rips, singles, breaks and sealed products. Static site (HTML/
 Same Supabase project and accounts as SplitDumb, so you log in with your SplitDumb username and password.
 
 ## Tabs
-- **Dashboard** (opens first): estimated P&L = what everything is worth now (your cards & slabs value + sealed you still hold, at Claude's estimate or what you paid) + money back from sales − everything you've spent (ripping, sealed, singles, grading, trade top-ups). Type in your cards & slabs value from whatever price app you use; it keeps a history. Quick buttons record a sale or trade.
-- **Ripped:** what you spend on packs, breaks and services. Columns follow the "Pokemon" sheet: Set / item, Type, Language, Date, Qty, Price, Subtotal, From, Remarks, Notes / verdict.
-- **Singles:** cards & slabs you bought, sold, traded or sent for grading. Trades record what you got, what you gave, and any cash top-up either way.
-- **Sealed:** Set / item, Type, Language, Date, Qty, Purchase price, Sell price (blank until sold; for a sealed trade, put the trade value), Est. price now, From, Remarks, Notes / verdict.
+- **Dashboard** (opens first): est. P&L = (ripped & singles est. value + sealed est. value) − (ripped cost + singles cost + sealed cost). Type in the ripped & singles value from your price app; it keeps a history. Sealed you still hold uses Claude's estimate (else cost); sold sealed counts at its sold price, and cash from card sales is added to the ripped & singles value.
+- **Ripped:** what you spend on packs, breaks and services. Columns follow the "Pokemon" sheet: Set / item, Type, Language, Date, Qty, Cost price (each), Subtotal, From, Remarks, Notes / verdict.
+- **Singles:** cards & slabs you bought, sold, traded or sent for grading. Each entry has a cost price (each). Trades record what you got, what you gave, and any cash top-up either way.
+- **Sealed:** Set / item, Type, Language, Date, Qty, Cost price (each), Sold price (each) (blank until sold; for a sealed trade, put the trade value), Est. price now, From, Remarks, Notes / verdict.
 
 On Sealed, **Open in Claude** asks for PriceCharting estimates in S$; Claude ends its reply with a JSON block. Tap **Paste Claude's reply**, paste it, and each product you still hold gets an estimated price now (you can also type one in by hand).
 
