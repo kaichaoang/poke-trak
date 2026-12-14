@@ -684,12 +684,17 @@ function renderLog() {
   app.innerHTML = `
     <div class="pagehead"><h2 class="page">Ripped</h2>
       <div class="btns" style="display:flex;gap:6px"><button class="ghost" id="csv" title="Export CSV" aria-label="Export CSV">${ico("download")}</button><button id="add">＋ Add</button></div></div>
+    <div class="card paid">
+      <div class="lbl">Cost</div>
+      <div class="big num">${money(DATA.log.reduce((t, e) => t + n(e.cost), 0))}</div>
+      <div class="muted">${DATA.log.length} entr${DATA.log.length === 1 ? "y" : "ies"} · packs, breaks and services</div>
+    </div>
     <div class="filters">
       <input class="q" id="fq" type="search" placeholder="Search item, from, remarks, notes…" value="${esc(logFilter.q)}">
       <select id="fk"><option value="">All types</option>${opts(kinds, logFilter.kind)}</select>
       <select id="fl"><option value="">All languages</option>${opts(LANGS, logFilter.lang)}</select>
     </div>
-    <div class="totals"><span>${rows.length} entr${rows.length === 1 ? "y" : "ies"}</span><span>Cost <b>${money(total)}</b></span></div>
+    ${q || logFilter.kind || logFilter.lang ? `<div class="totals"><span>${rows.length} entr${rows.length === 1 ? "y" : "ies"}</span><span>Cost <b>${money(total)}</b></span></div>` : ""}
     <div id="formslot"></div>
     <div id="list">${rows.length ? rows.map(logRow).join("") : `<div class="card empty">${DATA.log.length ? "No entries match." : "No entries yet. Tap ＋ Add."}</div>`}</div>`;
   $("add").onclick = () => logForm();
@@ -707,7 +712,7 @@ function logRow(e) {
       <div class="title">${esc(e.item)}${langBadge(e.lang)}${n(e.qty) > 1 ? ` <span class="muted">×${e.qty}</span>` : ""}</div>
       <div class="meta">${[e.kind, e.source, fmtDate(e.happened_on)].filter(Boolean).map(esc).join(" · ")}</div>
       ${e.remarks ? `<div class="meta">${esc(e.remarks)}</div>` : ""}
-      <div class="figs"><span><b class="num">${money(e.cost)}</b>${n(e.qty) > 1 ? ` <span class="muted">(${money(e.price)} ea)</span>` : ""}</span></div>
+      <div class="figs"><span>Cost <b class="num">${money(e.cost)}</b>${n(e.qty) > 1 ? ` <span class="muted">(${money(e.price)} ea)</span>` : ""}</span></div>
       ${e.notes ? `<div class="note">${esc(e.notes)}</div>` : ""}
     </div>
     <div class="side"><div class="btns"><button class="icon" data-edit="${e.id}" aria-label="Edit">${ico("edit")}</button><button class="icon del" data-del="${e.id}" aria-label="Delete">${ico("trash")}</button></div></div>
