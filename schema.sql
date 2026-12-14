@@ -361,3 +361,77 @@ begin
   end if;
   return to_jsonb(r) - 'user_id';
 end $$;
+
+-- ---------------------------------------------------------------- v6: Singles (cards & slabs you buy, sell, trade or send for grading)
+create table if not exists poke_singles (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references app_users(id) on delete cascade,
+  happened_on date,
+  action text not null default 'buy' check (action in ('buy', 'sell', 'trade', 'grading')),
+  card text not null,                          -- what you bought / sold / got in the trade / sent for grading
+  gave text not null default '',               -- trades: what you gave away
+  set_name text not null default '',
+  lang text not null default 'EN',
+  grade text not null default '',              -- Raw, PSA 10, ...
+  qty int not null default 1 check (qty > 0),
+  amount numeric(12,2) not null default 0,     -- total cash for this entry, always 0 or more
+  cash_dir text not null default 'out' check (cash_dir in ('out', 'in', 'none')),   -- out = you paid, in = you received
+  source text not null default '',             -- bought from / sold to / traded with / graded by
+  remarks text not null default '',
+  notes text not null default '',
+  created_at timestamptz not null default now()
+);
+create index if not exists poke_singles_user_idx on poke_singles(user_id, happened_on desc);
+alter table poke_singles enable row level security;
+revoke all on poke_singles from anon, authenticated;
+
+create or replace function poke_save_single(p_token text, p_row jsonb) returns jsonb
+language plpgsql security definer set search_path = public, extensions, pg_temp as $$
+declare uid uuid := auth_user(p_token); r poke_singles; rid uuid := nullif(p_row->>'id', '')::uuid;
+  act text := lower(coalesce(p_row->>'action', 'buy'));
+  nm text := btrim(coalesce(p_row->>'card', ''));
+  q int := greatest(1, coalesce(nullif(p_row->>'qty','')::int, 1));
+  amt numeric := round(coalesce(nullif(btrim(coalesce(p_row->>'amount','')), '')::numeric, 0), 2);
+  dir text := lower(coalesce(p_row->>'cash_dir', ''));
+  d date := nullif(p_row->>'happened_on','')::date;
+begin
+  if act not in ('buy', 'sell', 'trade', 'grading') then raise exception 'Unknown action'; end if;
+  if nm = '' then raise exception 'Enter the card'; end if;
+  if amt < 0 then raise exception 'Amount must be 0 or more'; end if;
+  dir := case act when 'sell' then 'in' when 'trade' then (case when dir in ('in', 'out') and amt > 0 then dir else 'none' end) else 'out' end;
+  if dir = 'none' then amt := 0; end if;
+  if rid is null then
+    insert into poke_singles(user_id, happened_on, action, card, gave, set_name, lang, grade, qty, amount, cash_dir, source, remarks, notes)
+    values (uid, d, act, left(nm, 200), left(btrim(coalesce(p_row->>'gave','')), 300), left(btrim(coalesce(p_row->>'set_name','')), 120),
+            poke_lang(p_row->>'lang'), left(btrim(coalesce(p_row->>'grade','')), 40), q, amt, dir,
+            left(btrim(coalesce(p_row->>'source','')), 120), left(coalesce(p_row->>'remarks',''), 1000), left(coalesce(p_row->>'notes',''), 2000))
+    returning * into r;
+  else
+    update poke_singles set happened_on = d, action = act, card = left(nm, 200), gave = left(btrim(coalesce(p_row->>'gave','')), 300),
+      set_name = left(btrim(coalesce(p_row->>'set_name','')), 120), lang = poke_lang(p_row->>'lang'), grade = left(btrim(coalesce(p_row->>'grade','')), 40),
+      qty = q, amount = amt, cash_dir = dir, source = left(btrim(coalesce(p_row->>'source','')), 120),
+      remarks = left(coalesce(p_row->>'remarks',''), 1000), notes = left(coalesce(p_row->>'notes',''), 2000)
+    where id = rid and user_id = uid returning * into r;
+    if r.id is null then raise exception 'Entry not found'; end if;
+  end if;
+  return to_jsonb(r) - 'user_id';
+end $$;
+
+create or replace function poke_delete_single(p_token text, p_id uuid) returns boolean
+language plpgsql security definer set search_path = public, extensions, pg_temp as $$
+declare uid uuid := auth_user(p_token);
+begin
+  delete from poke_singles where id = p_id and user_id = uid;
+  return found;
+end $$;
+
+create or replace function poke_load(p_token text) returns jsonb
+language plpgsql security definer set search_path = public, extensions, pg_temp as $$
+declare uid uuid := auth_user(p_token);
+begin
+  return jsonb_build_object(
+    'log',      coalesce((select jsonb_agg(to_jsonb(l) - 'user_id' order by l.happened_on desc nulls last, l.created_at desc) from poke_log l where l.user_id = uid), '[]'::jsonb),
+    'sealed',   coalesce((select jsonb_agg(to_jsonb(s) - 'user_id' order by s.bought_on desc nulls last, s.created_at desc) from poke_sealed s where s.user_id = uid), '[]'::jsonb),
+    'singles',  coalesce((select jsonb_agg(to_jsonb(g) - 'user_id' order by g.happened_on desc nulls last, g.created_at desc) from poke_singles g where g.user_id = uid), '[]'::jsonb),
+    'holdings', coalesce((select jsonb_agg(to_jsonb(h) - 'user_id' order by h.recorded_at desc) from (select * from poke_holdings where user_id = uid order by recorded_at desc limit 100) h), '[]'::jsonb));
+end $$;
